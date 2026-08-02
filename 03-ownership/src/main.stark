@@ -1,0 +1,116 @@
+// 03 — Ownership, moves, and Drop
+//
+// STARK's memory model is Rust-like ownership with no garbage collector and no
+// reference counting. Every value has exactly one owner; passing it by value
+// moves it; destructors run exactly once, in reverse declaration order.
+//
+// The commented-out lines are the interesting part: each one is a program the
+// compiler REFUSES. Uncomment one and re-run to see the diagnostic.
+
+struct Report { title: String, pages: Int32 }
+
+// A type with a destructor. `Drop` and `Copy` are mutually exclusive.
+struct Handle { label: String }
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        print("  closing ");
+        println(self.label.as_str());
+    }
+}
+
+// `Copy` types are duplicated on assignment instead of moved. Every field of a
+// `Copy` struct must itself be `Copy`.
+struct Point { x: Int32, y: Int32 }
+
+impl Copy for Point {
+}
+
+// Taking a parameter by value takes ownership of it.
+fn consume(report: Report) -> Int32 {
+    report.pages
+}
+
+// Returning a value transfers ownership back out.
+fn make_report(pages: Int32) -> Report {
+    Report { title: String::from("quarterly"), pages: pages }
+}
+
+fn main() {
+    println("-- moves --");
+    let original = make_report(12);
+    let moved = original;
+    // `original` is no longer usable: its value now lives in `moved`.
+    // println(original.pages);   // E0100: use of moved value 'original.pages'
+    println(moved.pages);
+
+    let pages = consume(moved);
+    // `moved` was consumed by the call and is gone too.
+    // println(moved.pages);      // E0100: use of moved value 'moved.pages'
+    println(pages);
+
+    println("-- Copy types are not moved --");
+    let a = Point { x: 1, y: 2 };
+    let b = a;
+    // Both are still live, because `Point` is `Copy`.
+    println(a.x + b.y);
+
+    println("-- partial moves --");
+    let split = make_report(30);
+    let title = split.title;
+    // The struct is now partially moved: the moved-out field is gone, but the
+    // fields that stayed behind are still readable.
+    println(title.as_str());
+    println(split.pages);
+    //
+    // NOTE (compiler defect, not a language rule): re-reading the moved-out
+    // field — `let again = split.title;` — is NOT rejected by the front end
+    // today. The reference interpreter catches it at run time and reports an
+    // "internal compiler error: use of moved or invalid field". Flow analysis
+    // tracks moves of a whole binding, but not of individual fields.
+
+    println("-- destructors, in reverse declaration order --");
+    {
+        let _first = Handle { label: String::from("first") };
+        let _second = Handle { label: String::from("second") };
+        println("  scope ending");
+    }
+    println("  scope ended");
+
+    println("-- drop() ends a value's life early --");
+    let early = Handle { label: String::from("early") };
+    drop(early);
+    println("  after the explicit drop");
+
+    println("-- moving into a branch: the compiler tracks each path --");
+    let conditional = Handle { label: String::from("conditional") };
+    let keep = pages > 100;
+    if keep {
+        hold(conditional);
+    } else {
+        drop(conditional);
+    }
+    println("  both paths consumed it exactly once");
+
+    println("-- swap, replace, take --");
+    let mut left = String::from("left");
+    let mut right = String::from("right");
+    swap(&mut left, &mut right);
+    println(left.as_str());
+    println(right.as_str());
+
+    let previous = replace(&mut left, String::from("replaced"));
+    println(previous.as_str());
+    println(left.as_str());
+
+    println("-- values owned by a collection --");
+    let mut handles: Vec<Handle> = Vec::new();
+    handles.push(Handle { label: String::from("in-vec-0") });
+    handles.push(Handle { label: String::from("in-vec-1") });
+    println("  vector built; it will drop its elements when it goes out of scope");
+}
+
+fn hold(handle: Handle) {
+    print("  holding ");
+    println(handle.label.as_str());
+}

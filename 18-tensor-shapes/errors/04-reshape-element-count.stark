@@ -1,0 +1,6 @@
+// 3 * 224 * 224 is 150528, not 150000. The checker multiplies it out.
+fn flatten<N: Dim>(
+    batch: Tensor<Float32, [N, 3, 224, 224]>,
+) -> Tensor<Float32, [N, 150000]> {
+    batch.reshape::<[N, 150000]>()
+}

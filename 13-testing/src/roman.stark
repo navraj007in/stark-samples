@@ -1,0 +1,139 @@
+// Roman numeral formatting — the code under test.
+
+pub fn to_roman(mut value: Int32) -> String {
+    // NOTE: the early returns hand back a FRESH `String::new()` rather than
+    // `out`. Returning `out` here and then continuing to use it below is
+    // refused with E0100 "use of moved value": flow analysis treats the
+    // conditional move as unconditional. (Compiler defect; see the README.)
+    if value < 1 {
+        return String::new();
+    }
+    if value > 3999 {
+        return String::new();
+    }
+    let mut out = String::new();
+    let values: [Int32; 13] = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
+    let symbols: [&str; 13] = [
+        "M",
+        "CM",
+        "D",
+        "CD",
+        "C",
+        "XC",
+        "L",
+        "XL",
+        "X",
+        "IX",
+        "V",
+        "IV",
+        "I",
+    ];
+    let mut i = 0u64;
+    while i < 13u64 {
+        while value >= values[i] {
+            out.push_str(symbols[i]);
+            value = value - values[i];
+        }
+        i = i + 1u64;
+    }
+    out
+}
+
+pub fn from_roman(text: &str) -> Option<Int32> {
+    let mut total = 0;
+    let mut previous = 0;
+    let bytes = text.bytes();
+    let n = bytes.len();
+    if n == 0u64 {
+        return None;
+    }
+    let mut i = n;
+    while i > 0u64 {
+        i = i - 1u64;
+        let current: Int32;
+        match symbol_value(bytes[i]) {
+            Some(value) => {
+                current = value;
+            }
+            None => {
+                return None;
+            }
+        }
+        if current < previous {
+            total = total - current;
+        } else {
+            total = total + current;
+            previous = current;
+        }
+    }
+    Some(total)
+}
+
+fn symbol_value(byte: UInt8) -> Option<Int32> {
+    if byte == 73u8 {
+        return Some(1);
+    }
+    if byte == 86u8 {
+        return Some(5);
+    }
+    if byte == 88u8 {
+        return Some(10);
+    }
+    if byte == 76u8 {
+        return Some(50);
+    }
+    if byte == 67u8 {
+        return Some(100);
+    }
+    if byte == 68u8 {
+        return Some(500);
+    }
+    if byte == 77u8 {
+        return Some(1000);
+    }
+    None
+}
+
+fn test_roman_single_symbols() {
+    assert_eq(to_roman(1), String::from("I"));
+    assert_eq(to_roman(5), String::from("V"));
+    assert_eq(to_roman(10), String::from("X"));
+    assert_eq(to_roman(1000), String::from("M"));
+}
+
+fn test_roman_subtractive_forms() {
+    assert_eq(to_roman(4), String::from("IV"));
+    assert_eq(to_roman(9), String::from("IX"));
+    assert_eq(to_roman(40), String::from("XL"));
+    assert_eq(to_roman(900), String::from("CM"));
+}
+
+fn test_roman_composite() {
+    assert_eq(to_roman(1994), String::from("MCMXCIV"));
+    assert_eq(to_roman(3999), String::from("MMMCMXCIX"));
+}
+
+fn test_roman_out_of_range_is_empty() {
+    assert_eq(to_roman(0), String::new());
+    assert_eq(to_roman(4000), String::new());
+}
+
+fn test_roman_round_trips() {
+    let mut value = 1;
+    while value <= 400 {
+        match from_roman(to_roman(value).as_str()) {
+            Some(back) => {
+                assert_eq(back, value);
+            }
+            None => {
+                panic("round trip failed to parse");
+            }
+        }
+        value = value + 1;
+    }
+}
+
+fn test_roman_rejects_garbage() {
+    assert(from_roman("banana").is_none());
+    assert(from_roman("").is_none());
+}

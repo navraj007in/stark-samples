@@ -1,0 +1,23 @@
+// A leaf module. Only the `pub` items are visible to `main`.
+
+pub struct Meters { pub value: Int32 }
+
+pub fn meters(value: Int32) -> Meters {
+    Meters { value: value }
+}
+
+pub fn add(left: &Meters, right: &Meters) -> Meters {
+    // A private helper, callable here but nowhere else.
+    Meters { value: internal_double(left.value + right.value) / 2 }
+}
+
+// No `pub`: private to this module.
+fn internal_double(value: Int32) -> Int32 {
+    value * scale_hint()
+}
+
+// Core v1 has no `const` items, so a private zero-argument function is the
+// idiom for a named constant.
+fn scale_hint() -> Int32 {
+    2
+}

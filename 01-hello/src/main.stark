@@ -1,0 +1,77 @@
+// 01 — Hello, STARK
+//
+// The primitive types, bindings, functions, and the fact that blocks are
+// expressions. Everything here is Core v1: no extensions, no host capabilities.
+
+// Function return types are never inferred. An omitted `->` means `Unit`.
+fn greet(name: &str) -> String {
+    let mut message = String::from("Hello, ");
+    message.push_str(name);
+    message.push('!');
+    message
+}
+
+// The last expression of a block is the block's value — no `return` needed.
+fn square(n: Int32) -> Int32 {
+    n * n
+}
+
+fn main() {
+    println(greet("STARK"));
+
+    // `let` is immutable by default; `let mut` opts in to mutation.
+    let answer = 42;
+    let mut counter = 0;
+    counter = counter + 1;
+    println(answer);
+    println(counter);
+
+    // Primitive types are PascalCase. There is no `i32`/`f32` spelling.
+    let signed: Int32 = -7;
+    let unsigned: UInt64 = 18446744073709551615u64;
+    let small: UInt8 = 255u8;
+    let real: Float64 = 2.5;
+    let single: Float32 = 1.5f32;
+    let flag: Bool = true;
+    let letter: Char = 'S';
+    let owned: String = String::from("owned, growable");
+    let borrowed: &str = "borrowed slice";
+
+    println(signed);
+    println(unsigned);
+    println(small);
+    println(real);
+    println(single);
+    println(flag);
+    println(letter);
+    println(owned.as_str());
+    println(borrowed);
+
+    // A block is an expression, so it can produce a value.
+    let computed = {
+        let base = 6;
+        square(base) + 6
+    };
+    println(computed);
+
+    // `if` is an expression too.
+    let label = if computed > 40 {
+        "large"
+    } else {
+        "small"
+    };
+    println(label);
+
+    // Shadowing is allowed in a *nested* scope, not in the same one.
+    let shadowed = 1;
+    {
+        let shadowed = "now a string";
+        println(shadowed);
+    }
+    println(shadowed);
+
+    // `print` writes without a trailing newline; `eprintln` writes to stderr.
+    print("no newline here -> ");
+    println("...and now one");
+    eprintln("this line goes to stderr");
+}

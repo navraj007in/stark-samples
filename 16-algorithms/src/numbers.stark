@@ -1,0 +1,261 @@
+// Number theory and dynamic programming.
+//
+// Every function here is exact: STARK traps on overflow rather than wrapping,
+// so `factorial(21u64)` would abort instead of returning nonsense. The bounds
+// below are chosen to stay inside `UInt64`.
+
+pub fn gcd(mut a: UInt64, mut b: UInt64) -> UInt64 {
+    while b != 0u64 {
+        let remainder = a % b;
+        a = b;
+        b = remainder;
+    }
+    a
+}
+
+pub fn lcm(a: UInt64, b: UInt64) -> UInt64 {
+    if a == 0u64 {
+        return 0u64;
+    }
+    if b == 0u64 {
+        return 0u64;
+    }
+    // Divide first: `a * b` alone would trap far earlier.
+    a / gcd(a, b) * b
+}
+
+// 20! is the largest factorial that fits in UInt64; 21! traps.
+pub fn factorial(n: UInt64) -> UInt64 {
+    let mut result = 1u64;
+    let mut i = 2u64;
+    while i <= n {
+        result = result * i;
+        i = i + 1u64;
+    }
+    result
+}
+
+// Iterative, because Core v1 has no tail-call guarantee and the recursive form
+// is exponential anyway.
+pub fn fibonacci(n: UInt64) -> UInt64 {
+    if n == 0u64 {
+        return 0u64;
+    }
+    let mut previous = 0u64;
+    let mut current = 1u64;
+    let mut i = 1u64;
+    while i < n {
+        let next = previous + current;
+        previous = current;
+        current = next;
+        i = i + 1u64;
+    }
+    current
+}
+
+// Modular exponentiation by squaring. The modulus is bounded so that
+// `base * base` cannot overflow UInt64.
+pub fn power_mod(mut base: UInt64, mut exponent: UInt64, modulus: UInt64) -> UInt64 {
+    if modulus <= 1u64 {
+        return 0u64;
+    }
+    let mut result = 1u64;
+    base = base % modulus;
+    while exponent > 0u64 {
+        if exponent % 2u64 == 1u64 {
+            result = result * base % modulus;
+        }
+        base = base * base % modulus;
+        exponent = exponent / 2u64;
+    }
+    result
+}
+
+pub fn is_prime(n: UInt64) -> Bool {
+    if n < 2u64 {
+        return false;
+    }
+    if n < 4u64 {
+        return true;
+    }
+    if n % 2u64 == 0u64 {
+        return false;
+    }
+    let mut divisor = 3u64;
+    while divisor * divisor <= n {
+        if n % divisor == 0u64 {
+            return false;
+        }
+        divisor = divisor + 2u64;
+    }
+    true
+}
+
+// Sieve of Eratosthenes, returning every prime below `limit`.
+pub fn sieve(limit: UInt64) -> Vec<UInt64> {
+    if limit < 2u64 {
+        let none: Vec<UInt64> = Vec::new();
+        return none;
+    }
+    let mut primes: Vec<UInt64> = Vec::new();
+
+    let mut composite: Vec<Bool> = Vec::new();
+    let mut i = 0u64;
+    while i < limit {
+        composite.push(false);
+        i = i + 1u64;
+    }
+
+    let mut candidate = 2u64;
+    while candidate * candidate < limit {
+        if !composite[candidate] {
+            let mut multiple = candidate * candidate;
+            while multiple < limit {
+                composite[multiple] = true;
+                multiple = multiple + candidate;
+            }
+        }
+        candidate = candidate + 1u64;
+    }
+
+    let mut value = 2u64;
+    while value < limit {
+        if !composite[value] {
+            primes.push(value);
+        }
+        value = value + 1u64;
+    }
+    primes
+}
+
+// -- dynamic programming -----------------------------------------------------
+
+// Levenshtein distance, with the usual two-row space optimisation.
+pub fn edit_distance(left: &str, right: &str) -> Int32 {
+    let a = left.bytes();
+    let b = right.bytes();
+    let rows = a.len();
+    let columns = b.len();
+
+    let mut previous: Vec<Int32> = Vec::new();
+    let mut current: Vec<Int32> = Vec::new();
+    let mut j = 0u64;
+    while j <= columns {
+        previous.push(j as Int32);
+        current.push(0);
+        j = j + 1u64;
+    }
+
+    let mut i = 1u64;
+    while i <= rows {
+        current[0u64] = i as Int32;
+        let mut k = 1u64;
+        while k <= columns {
+            let substitution_cost = if a[i - 1u64] == b[k - 1u64] {
+                0
+            } else {
+                1
+            };
+            let deletion = previous[k] + 1;
+            let insertion = current[k - 1u64] + 1;
+            let substitution = previous[k - 1u64] + substitution_cost;
+            current[k] = min3(deletion, insertion, substitution);
+            k = k + 1u64;
+        }
+        let mut copy = 0u64;
+        while copy <= columns {
+            previous[copy] = current[copy];
+            copy = copy + 1u64;
+        }
+        i = i + 1u64;
+    }
+    previous[columns]
+}
+
+pub fn longest_common_subsequence(left: &str, right: &str) -> Int32 {
+    let a = left.bytes();
+    let b = right.bytes();
+    let rows = a.len();
+    let columns = b.len();
+
+    let mut previous: Vec<Int32> = Vec::new();
+    let mut current: Vec<Int32> = Vec::new();
+    let mut j = 0u64;
+    while j <= columns {
+        previous.push(0);
+        current.push(0);
+        j = j + 1u64;
+    }
+
+    let mut i = 1u64;
+    while i <= rows {
+        current[0u64] = 0;
+        let mut k = 1u64;
+        while k <= columns {
+            if a[i - 1u64] == b[k - 1u64] {
+                current[k] = previous[k - 1u64] + 1;
+            } else {
+                let up = previous[k];
+                let left_value = current[k - 1u64];
+                current[k] = if up >= left_value {
+                    up
+                } else {
+                    left_value
+                };
+            }
+            k = k + 1u64;
+        }
+        let mut copy = 0u64;
+        while copy <= columns {
+            previous[copy] = current[copy];
+            copy = copy + 1u64;
+        }
+        i = i + 1u64;
+    }
+    previous[columns]
+}
+
+// The fewest coins that make `amount`, or -1 when no combination does.
+pub fn coin_change(amount: Int32, coins: &Vec<Int32>) -> Int32 {
+    if amount < 0 {
+        return -1;
+    }
+    let unreachable = amount + 1;
+    let mut best: Vec<Int32> = Vec::new();
+    let mut i = 0;
+    while i <= amount {
+        best.push(unreachable);
+        i = i + 1;
+    }
+    best[0u64] = 0;
+
+    let mut target = 1;
+    while target <= amount {
+        for coin in coins {
+            if *coin <= target {
+                let candidate = best[(target - *coin) as UInt64] + 1;
+                if candidate < best[target as UInt64] {
+                    best[target as UInt64] = candidate;
+                }
+            }
+        }
+        target = target + 1;
+    }
+
+    let answer = best[amount as UInt64];
+    if answer == unreachable {
+        return -1;
+    }
+    answer
+}
+
+fn min3(a: Int32, b: Int32, c: Int32) -> Int32 {
+    let mut smallest = a;
+    if b < smallest {
+        smallest = b;
+    }
+    if c < smallest {
+        smallest = c;
+    }
+    smallest
+}

@@ -1,0 +1,210 @@
+// Text processing.
+//
+// Core v1 has no format strings, so building output means building a `String`.
+// `int_to_string` here is the workhorse the other samples reuse.
+
+pub fn int_to_string(value: Int32) -> String {
+    if value == 0 {
+        return String::from("0");
+    }
+    let mut digits: Vec<Char> = Vec::new();
+    let mut n = value;
+    let negative = n < 0;
+    if negative {
+        n = -n;
+    }
+    while n > 0 {
+        let digit = n % 10;
+        digits.push(Char::from_u32((48 + digit) as UInt32).unwrap());
+        n = n / 10;
+    }
+    let mut out = String::new();
+    if negative {
+        out.push('-');
+    }
+    let mut i = digits.len();
+    while i > 0u64 {
+        i = i - 1u64;
+        out.push(digits[i]);
+    }
+    out
+}
+
+pub fn reverse(text: &str) -> String {
+    let mut characters: Vec<Char> = Vec::new();
+    for ch in text.chars() {
+        characters.push(ch);
+    }
+    let mut out = String::new();
+    let mut i = characters.len();
+    while i > 0u64 {
+        i = i - 1u64;
+        out.push(characters[i]);
+    }
+    out
+}
+
+// Case- and punctuation-insensitive, working on the letters only.
+pub fn is_palindrome(text: &str) -> Bool {
+    let mut letters: Vec<UInt8> = Vec::new();
+    let bytes = text.bytes();
+    let n = bytes.len();
+    let mut i = 0u64;
+    while i < n {
+        let byte = bytes[i];
+        if is_letter(byte) {
+            letters.push(to_lower(byte));
+        }
+        i = i + 1u64;
+    }
+
+    let count = letters.len();
+    if count < 2u64 {
+        return true;
+    }
+    let mut low = 0u64;
+    let mut high = count - 1u64;
+    while low < high {
+        if letters[low] != letters[high] {
+            return false;
+        }
+        low = low + 1u64;
+        high = high - 1u64;
+    }
+    true
+}
+
+pub fn word_count(text: &str) -> UInt64 {
+    let mut count = 0u64;
+    for word in text.split(" ") {
+        if word.len() > 0u64 {
+            count = count + 1u64;
+        }
+    }
+    count
+}
+
+// The most frequent word, with ties broken by first appearance.
+pub fn most_frequent_word(text: &str) -> String {
+    let mut counts: HashMap<String, Int32> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+
+    for word in text.split(" ") {
+        if word.len() == 0u64 {
+            continue;
+        }
+        // `word` is converted to a `String` EXACTLY ONCE and then cloned.
+        // Calling `String::from(word)` a second time on the same loop item
+        // fails at run time with "use of unavailable value": the `&str` an
+        // iterator yields is consumed by its first use. (Compiler defect; see
+        // the README.)
+        let key = String::from(word);
+        let mut seen = false;
+        match counts.get_mut(&key) {
+            Some(existing) => {
+                *existing = *existing + 1;
+                seen = true;
+            }
+            None => {}
+        }
+        if !seen {
+            counts.insert(key.clone(), 1);
+            order.push(key.clone());
+        }
+    }
+
+    let mut best = String::new();
+    let mut best_count = 0;
+    for candidate in &order {
+        match counts.get(candidate) {
+            Some(count) => {
+                if *count > best_count {
+                    best_count = *count;
+                    best = candidate.clone();
+                }
+            }
+            None => {}
+        }
+    }
+    best
+}
+
+// A Caesar shift over ASCII letters, leaving everything else untouched.
+pub fn caesar(text: &str, shift: Int32) -> String {
+    let normalised = (shift % 26 + 26) % 26;
+    let offset = normalised as UInt8;
+    let mut out = String::new();
+    let bytes = text.bytes();
+    let n = bytes.len();
+    let mut i = 0u64;
+    while i < n {
+        let byte = bytes[i];
+        let shifted = if is_lower(byte) {
+            97u8 + (byte - 97u8 + offset) % 26u8
+        } else {
+            if is_upper(byte) {
+                65u8 + (byte - 65u8 + offset) % 26u8
+            } else {
+                byte
+            }
+        };
+        match Char::from_u32(shifted as UInt32) {
+            Some(ch) => {
+                out.push(ch);
+            }
+            None => {}
+        }
+        i = i + 1u64;
+    }
+    out
+}
+
+// "aaabbbcccd" -> "a3b3c3d1"
+pub fn run_length_encode(text: &str) -> String {
+    let bytes = text.bytes();
+    let n = bytes.len();
+    if n == 0u64 {
+        return String::new();
+    }
+    let mut out = String::new();
+
+    let mut i = 0u64;
+    while i < n {
+        let current = bytes[i];
+        let mut run = 0;
+        while i < n {
+            if bytes[i] != current {
+                break;
+            }
+            run = run + 1;
+            i = i + 1u64;
+        }
+        match Char::from_u32(current as UInt32) {
+            Some(ch) => {
+                out.push(ch);
+            }
+            None => {}
+        }
+        out.push_str(int_to_string(run).as_str());
+    }
+    out
+}
+
+fn is_letter(byte: UInt8) -> Bool {
+    is_lower(byte) || is_upper(byte)
+}
+
+fn is_lower(byte: UInt8) -> Bool {
+    byte >= 97u8 && byte <= 122u8
+}
+
+fn is_upper(byte: UInt8) -> Bool {
+    byte >= 65u8 && byte <= 90u8
+}
+
+fn to_lower(byte: UInt8) -> UInt8 {
+    if is_upper(byte) {
+        return byte + 32u8;
+    }
+    byte
+}

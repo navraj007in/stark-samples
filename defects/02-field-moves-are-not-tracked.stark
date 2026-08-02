@@ -1,0 +1,27 @@
+// DEFECT 2 (soundness). Moves of individual struct FIELDS are not tracked, so
+// the same field can be moved out twice. The front end accepts it; the
+// interpreter reports it as an internal compiler error.
+//
+//   starkc check 02-field-moves-are-not-tracked.stark   -> OK
+//   starkc run   02-field-moves-are-not-tracked.stark
+//     -> internal compiler error: use of moved or invalid field
+//
+// Expected: E0100 "use of moved value" at the second move, from the front end.
+
+struct Handle { label: String }
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        print("drop ");
+        println(self.label.as_str());
+    }
+}
+
+struct Owner { handle: Handle }
+
+fn main() {
+    let owner = Owner { handle: Handle { label: String::from("only-one") } };
+    let first = owner.handle;
+    let second = owner.handle;
+    println("both bindings exist");
+}

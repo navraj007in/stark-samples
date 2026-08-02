@@ -1,0 +1,50 @@
+// 12 — Modules, visibility, and packages
+//
+// A package is a directory with a `starkpkg.json` manifest and an entry file
+// (`src/main.stark` by default). Inside it, `mod` declares a module and `use`
+// brings names into scope. Everything is PRIVATE by default; `pub` opts in.
+//
+// Module-to-file mapping in this package:
+//
+//   src/main.stark          the crate root, declaring the modules below
+//   src/units.stark             `mod units;`
+//   src/geometry/mod.stark      `mod geometry;`
+//   src/geometry/shapes.stark   `pub mod shapes;` inside geometry/mod.stark
+//
+// A module file is found next to the file that DECLARES it, so a module that
+// declares submodules must live in its own directory as `mod.stark`. Writing
+// `src/geometry.stark` instead would make the compiler look for
+// `src/shapes.stark`, not `src/geometry/shapes.stark`.
+
+mod units;
+mod geometry;
+
+// `use` shortens a path. Without it you write `units::Meters` every time.
+use units::Meters;
+use geometry::shapes::Rect;
+
+fn main() {
+    println("-- items from a sibling module --");
+    let width = units::meters(3);
+    let height = Meters { value: 4 };
+    println(width.value);
+    println(units::add(&width, &height).value);
+
+    println("-- a nested module --");
+    let rect = Rect { width: 3, height: 4 };
+    println(geometry::shapes::area(&rect));
+    println(geometry::shapes::perimeter(&rect));
+
+    println("-- a re-export makes a nested item available higher up --");
+    println(geometry::describe(&rect));
+
+    println("-- privacy is enforced, not advisory --");
+    // `units::scale_hint` and `units::internal_double` are NOT `pub`:
+    //
+    //   println(units::internal_double(2));
+    //     -> E0207 item 'internal_double' is private
+    //
+    // A private FIELD is equally inaccessible from outside its module, so the
+    // public accessor is the supported route.
+    println(geometry::shapes::counter_value(&geometry::shapes::new_counter(7)));
+}

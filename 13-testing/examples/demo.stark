@@ -1,0 +1,11 @@
+// An example program. `stark test` runs these too, which keeps documentation
+// examples from rotting.
+
+fn main() {
+    let mut total = 0;
+    for i in 1..=10 {
+        total = total + i;
+    }
+    assert_eq(total, 55);
+    println("example: 1..=10 sums to 55");
+}

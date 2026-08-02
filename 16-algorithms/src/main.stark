@@ -1,0 +1,157 @@
+// 16 — Algorithms
+//
+// A working library rather than a feature tour: sorting, searching, number
+// theory, graph traversal, dynamic programming, and text processing, written
+// the way Core v1 actually wants them written.
+//
+// One habit recurs, and it is still a compiler workaround: do not return an
+// owned local from inside an `if` and then keep using it afterwards — the
+// conditional move is treated as unconditional (E0100, DEV-136, still open).
+//
+// A second habit — hoisting `x.len()` out of a `while` condition that mutates
+// `x` — is NO LONGER needed: DEV-137 was fixed in CD-336, and the call can sit
+// in the condition where it belongs. Some hoists are left in place below where
+// they read better, but they are now a style choice, not a workaround.
+
+pub mod sorting;
+pub mod searching;
+pub mod numbers;
+pub mod graph;
+pub mod text;
+
+fn main() {
+    println("== sorting ==");
+    let source = sample_data();
+
+    let mut insertion = clone_vec(&source);
+    sorting::insertion_sort(&mut insertion);
+    println(render(&insertion));
+    println(sorting::is_sorted(&insertion));
+
+    let mut merge = clone_vec(&source);
+    sorting::merge_sort(&mut merge);
+    println(render(&merge));
+    println(sorting::is_sorted(&merge));
+
+    let mut quick = clone_vec(&source);
+    sorting::quick_sort(&mut quick);
+    println(render(&quick));
+    println(sorting::is_sorted(&quick));
+
+    // Three different algorithms, one answer.
+    println(equal(&insertion, &merge) && equal(&merge, &quick));
+
+    println("== searching ==");
+    match searching::binary_search(&merge, 42) {
+        Some(index) => println(index),
+        None => println("absent"),
+    }
+    match searching::binary_search(&merge, 43) {
+        Some(index) => println(index),
+        None => println("absent"),
+    }
+    println(searching::lower_bound(&merge, 20));
+    println(searching::linear_max(&merge));
+
+    println("== number theory ==");
+    println(numbers::gcd(1071u64, 462u64));
+    println(numbers::lcm(21u64, 6u64));
+    println(numbers::factorial(12u64));
+    println(numbers::fibonacci(40u64));
+    println(numbers::power_mod(2u64, 100u64, 1000000007u64));
+    println(numbers::is_prime(1000003u64));
+    println(numbers::is_prime(1000005u64));
+
+    let primes = numbers::sieve(100u64);
+    println(primes.len());
+    println(primes[0]);
+    println(primes[24]);
+
+    println("== graphs: breadth-first search ==");
+    let network = graph::sample_network();
+    match graph::shortest_hops(&network, 0u64, 6u64) {
+        Some(hops) => println(hops),
+        None => println("unreachable"),
+    }
+    match graph::shortest_hops(&network, 0u64, 7u64) {
+        Some(hops) => println(hops),
+        None => println("unreachable"),
+    }
+    println(graph::reachable_count(&network, 0u64));
+
+    println("== dynamic programming ==");
+    println(numbers::edit_distance("kitten", "sitting"));
+    println(numbers::edit_distance("flaw", "lawn"));
+    println(numbers::longest_common_subsequence("ABCBDAB", "BDCABA"));
+    println(numbers::coin_change(63, &coin_set()));
+
+    println("== text ==");
+    println(text::is_palindrome("A man, a plan, a canal: Panama"));
+    println(text::is_palindrome("not a palindrome"));
+    println(text::reverse("stark"));
+    println(text::word_count("the quick brown fox jumps over the lazy dog the end"));
+    println(text::most_frequent_word("the quick brown fox the lazy dog the end"));
+    println(text::caesar("attack at dawn", 3));
+    println(text::caesar(text::caesar("attack at dawn", 3).as_str(), 23));
+    println(text::run_length_encode("aaabbbcccd"));
+}
+
+fn sample_data() -> Vec<Int32> {
+    let mut values: Vec<Int32> = Vec::new();
+    values.push(42);
+    values.push(7);
+    values.push(19);
+    values.push(-3);
+    values.push(88);
+    values.push(19);
+    values.push(0);
+    values.push(56);
+    values.push(-11);
+    values.push(23);
+    values
+}
+
+fn coin_set() -> Vec<Int32> {
+    let mut coins: Vec<Int32> = Vec::new();
+    coins.push(1);
+    coins.push(5);
+    coins.push(10);
+    coins.push(25);
+    coins
+}
+
+fn clone_vec(source: &Vec<Int32>) -> Vec<Int32> {
+    let mut out: Vec<Int32> = Vec::new();
+    for value in source {
+        out.push(*value);
+    }
+    out
+}
+
+fn equal(left: &Vec<Int32>, right: &Vec<Int32>) -> Bool {
+    let n = left.len();
+    if n != right.len() {
+        return false;
+    }
+    let mut i = 0u64;
+    while i < n {
+        if left[i] != right[i] {
+            return false;
+        }
+        i = i + 1u64;
+    }
+    true
+}
+
+fn render(values: &Vec<Int32>) -> String {
+    let mut out = String::new();
+    let mut first = true;
+    for value in values {
+        if !first {
+            out.push(' ');
+        }
+        out.push_str(text::int_to_string(*value).as_str());
+        first = false;
+    }
+    out
+}

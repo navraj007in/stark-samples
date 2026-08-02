@@ -1,0 +1,217 @@
+// 07 — Traits
+//
+// Declaration, implementation, default methods, associated types, generic
+// bounds, and the compiler-known prelude traits (Display, Eq, Ord, Copy, Drop,
+// Clone, Default, From/Into, Iterator, ...).
+//
+// Core v1 has no trait objects. `dyn Trait` does not exist, so heterogeneous
+// collections are modelled with an enum, not a vtable — the last section shows
+// that pattern.
+
+// -- a trait with a required method and a default method --------------------
+
+trait Describe {
+    fn name(&self) -> String;
+    fn shout(&self) -> String {
+        // A default body. Implementers may accept it or override it.
+
+        self.name().to_uppercase()
+    }
+}
+
+struct Server { host: String }
+
+struct Job { id: Int32 }
+
+impl Describe for Server {
+    fn name(&self) -> String {
+        let mut out = String::from("server:");
+        out.push_str(self.host.as_str());
+        out
+    }
+}
+
+impl Describe for Job {
+    fn name(&self) -> String {
+        String::from("job")
+    }
+    fn shout(&self) -> String {
+        // Overriding the default.
+
+        String::from("JOB!!!")
+    }
+}
+
+// A generic function bounded by the trait. Static dispatch, monomorphised.
+fn announce<D: Describe>(item: &D) -> String {
+    item.shout()
+}
+
+// -- associated types -------------------------------------------------------
+
+trait Parser {
+    type Output;
+    fn parse(&self, input: &str) -> Option<Self::Output>;
+}
+
+struct DigitParser {}
+
+impl Parser for DigitParser {
+    type Output = Int32;
+    fn parse(&self, input: &str) -> Option<Int32> {
+        // There is no `Char`-to-integer cast in Core v1 (casts are numeric-only),
+        // so digits are read from the UTF-8 bytes, which are `UInt8`.
+
+        let bytes = input.bytes();
+        let n = bytes.len();
+        if n == 0u64 {
+            return None;
+        }
+        let mut result = 0;
+        let mut i = 0u64;
+        while i < n {
+            let byte = bytes[i];
+            if byte < 48u8 {
+                return None;
+            }
+            if byte > 57u8 {
+                return None;
+            }
+            result = result * 10 + (byte - 48u8) as Int32;
+            i = i + 1u64;
+        }
+        Some(result)
+    }
+}
+
+// Binding an associated type in a bound.
+fn parse_or<P: Parser<Output = Int32>>(parser: &P, input: &str, fallback: Int32) -> Int32 {
+    match parser.parse(input) {
+        Some(value) => value,
+        None => fallback,
+    }
+}
+
+// -- prelude traits ---------------------------------------------------------
+
+struct Version { major: Int32, minor: Int32 }
+
+// `Display` is what `println` requires of its argument.
+impl Display for Version {
+    fn fmt(&self) -> String {
+        let mut out = String::from("v");
+        out.push(digit(self.major));
+        out.push('.');
+        out.push(digit(self.minor));
+        out
+    }
+}
+
+// `Eq` and `Ord` give the type the `==` and `<` operators.
+impl Eq for Version {
+    fn eq(&self, other: &Version) -> Bool {
+        self.major == other.major && self.minor == other.minor
+    }
+}
+
+impl Ord for Version {
+    fn cmp(&self, other: &Version) -> Ordering {
+        if self.major < other.major {
+            return Ordering::Less;
+        }
+        if self.major > other.major {
+            return Ordering::Greater;
+        }
+        if self.minor < other.minor {
+            return Ordering::Less;
+        }
+        if self.minor > other.minor {
+            return Ordering::Greater;
+        }
+        Ordering::Equal
+    }
+}
+
+impl Clone for Version {
+    fn clone(&self) -> Version {
+        Version { major: self.major, minor: self.minor }
+    }
+}
+
+impl Default for Version {
+    fn default() -> Version {
+        Version { major: 0, minor: 1 }
+    }
+}
+
+// `From` gives you `Into` for free at the call site.
+struct BuildId { value: Int32 }
+
+impl From<Version> for BuildId {
+    fn from(version: Version) -> BuildId {
+        BuildId { value: version.major * 100 + version.minor }
+    }
+}
+
+// -- no trait objects: use an enum ------------------------------------------
+
+// A variant name must not collide with a type name in the same scope, so the
+// variants are `Web`/`Worker` rather than `Server`/`Job`.
+enum Component {
+    Web(Server),
+    Worker(Job),
+}
+
+fn component_name(component: &Component) -> String {
+    match *component {
+        Component::Web(inner) => inner.name(),
+        Component::Worker(inner) => inner.name(),
+    }
+}
+
+fn main() {
+    println("-- traits and default methods --");
+    let server = Server { host: String::from("alpha") };
+    let job = Job { id: 1 };
+    println(server.name().as_str());
+    println(announce(&server).as_str());
+    println(announce(&job).as_str());
+
+    println("-- associated types --");
+    let parser = DigitParser {};
+    println(parse_or(&parser, "1234", -1));
+    println(parse_or(&parser, "12x4", -1));
+
+    println("-- Display makes a type printable --");
+    let current = Version { major: 2, minor: 7 };
+    println(current);
+
+    println("-- Eq and Ord give the operators --");
+    let same = Version { major: 2, minor: 7 };
+    let older = Version { major: 1, minor: 9 };
+    println(current == same);
+    println(current > older);
+    println(older < same);
+
+    println("-- Clone and Default --");
+    let copy = current.clone();
+    println(copy);
+    let base: Version = Version::default();
+    println(base);
+
+    println("-- From / Into --");
+    let build = BuildId::from(Version { major: 3, minor: 4 });
+    println(build.value);
+
+    println("-- an enum stands in for the trait object Core v1 does not have --");
+    let mut parts: Vec<Component> = Vec::new();
+    parts.push(Component::Web(Server { host: String::from("beta") }));
+    parts.push(Component::Worker(Job { id: 9 }));
+    for part in &parts {
+        println(component_name(part).as_str());
+    }
+}
+
+fn digit(value: Int32) -> Char {
+    Char::from_u32((48 + value) as UInt32).unwrap()
+}

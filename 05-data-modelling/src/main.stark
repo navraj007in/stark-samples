@@ -1,0 +1,160 @@
+// 05 — Structs, enums, and exhaustive matching
+//
+// Core v1's pattern surface is deliberately small: literals, `_`, bindings,
+// paths, tuple-variant patterns, struct patterns, tuple patterns, and array
+// patterns. There are no guards, no `|` alternatives, no rest patterns, and no
+// range patterns. Exhaustiveness is checked; a non-exhaustive `match` is an
+// error, not a runtime surprise.
+
+struct Rgb { red: UInt8, green: UInt8, blue: UInt8 }
+
+// Enums carry data per variant: unit, tuple, or named-field.
+enum Shape {
+    Empty,
+    Circle(Float64),
+    Rect(Float64, Float64),
+    Label { text: String, size: Int32 },
+}
+
+// Enums nest, which is how state machines are modelled without null.
+enum Event {
+    Key(Char),
+    Resize(Int32, Int32),
+    Quit,
+}
+
+enum State {
+    Idle,
+    Editing(String),
+    Closed,
+}
+
+fn area(shape: &Shape) -> Float64 {
+    match *shape {
+        Shape::Empty => 0.0,
+        Shape::Circle(r) => PI * r * r,
+        Shape::Rect(w, h) => w * h,
+        // A struct-variant pattern binds by field name; order is free.
+        Shape::Label { size, text: _ } => (size * size) as Float64,
+    }
+}
+
+// Exhaustive transition table. Adding a variant to `State` or `Event` makes
+// this function stop compiling until the new case is handled — the point of
+// exhaustiveness checking.
+fn step(state: State, event: Event) -> State {
+    match state {
+        State::Idle => match event {
+            Event::Key(c) => {
+                let mut buffer = String::new();
+                buffer.push(c);
+                State::Editing(buffer)
+            }
+            Event::Resize(_w, _h) => State::Idle,
+            Event::Quit => State::Closed,
+        }
+        State::Editing(buffer) => match event {
+            Event::Key(c) => {
+                let mut next = buffer;
+                next.push(c);
+                State::Editing(next)
+            }
+            Event::Resize(_w, _h) => State::Editing(buffer),
+            Event::Quit => State::Closed,
+        }
+        State::Closed => State::Closed,
+    }
+}
+
+fn render(state: &State) -> String {
+    match *state {
+        State::Idle => String::from("idle"),
+        // PAT-BIND-001: matching through `*state` binds each non-Copy payload
+        // by reference, so nothing is moved out of the referent.
+        State::Editing(buffer) => {
+            let mut out = String::from("editing: ");
+            out.push_str(buffer.as_str());
+            out
+        }
+        State::Closed => String::from("closed"),
+    }
+}
+
+fn main() {
+    println("-- structs --");
+    let teal = Rgb { red: 0u8, green: 128u8, blue: 128u8 };
+    println(teal.green);
+
+    // `let` binds a NAME, not a pattern, in Core v1. Destructuring happens in
+    // `match` — which is exhaustive over a single-shape struct with one arm.
+    let luminance = match teal {
+        Rgb { red, green, blue } => red as Int32 + green as Int32 + blue as Int32,
+    };
+    println(luminance);
+
+    println("-- enums with payloads --");
+    println(area(&Shape::Empty));
+    println(area(&Shape::Circle(1.0)));
+    println(area(&Shape::Rect(3.0, 4.0)));
+    println(area(&Shape::Label { text: String::from("title"), size: 6 }));
+
+    println("-- tuples --");
+    let pair = (7, 'x');
+    println(pair.0);
+    println(pair.1);
+    match pair {
+        (number, letter) => {
+            println(number);
+            println(letter);
+        }
+    }
+
+    println("-- Option and Result are ordinary enums --");
+    let present: Option<Int32> = Some(5);
+    let absent: Option<Int32> = None;
+    println(unwrap_or_zero(present));
+    println(unwrap_or_zero(absent));
+
+    let ok: Result<Int32, String> = Ok(1);
+    let bad: Result<Int32, String> = Err(String::from("nope"));
+    println(describe_result(&ok));
+    println(describe_result(&bad));
+
+    println("-- a state machine, driven by exhaustive matching --");
+    let mut state = State::Idle;
+    state = step(state, Event::Key('h'));
+    state = step(state, Event::Key('i'));
+    state = step(state, Event::Resize(80, 24));
+    println(render(&state));
+    state = step(state, Event::Quit);
+    println(render(&state));
+
+    println("-- array patterns --");
+    let triple: [Int32; 3] = [1, 2, 3];
+    let total = match triple {
+        [first, second, third] => first + second + third,
+    };
+    println(total);
+}
+
+fn unwrap_or_zero(value: Option<Int32>) -> Int32 {
+    match value {
+        Some(n) => n,
+        None => 0,
+    }
+}
+
+fn describe_result(value: &Result<Int32, String>) -> String {
+    match *value {
+        Ok(n) => {
+            let mut out = String::from("ok:");
+            out.push(Char::from_u32((48 + n) as UInt32).unwrap());
+            out
+        }
+        Err(message) => {
+            let mut out = String::from("err:");
+            out.push_str(message.as_str());
+            out
+        }
+    }
+}

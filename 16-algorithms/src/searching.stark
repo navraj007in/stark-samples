@@ -1,0 +1,59 @@
+// Searching over a sorted `Vec<Int32>`.
+
+// Classic binary search. `UInt64` indices mean the usual `mid = (lo+hi)/2`
+// overflow bug cannot bite for realistic sizes, but the form below avoids it
+// regardless.
+pub fn binary_search(values: &Vec<Int32>, wanted: Int32) -> Option<UInt64> {
+    let n = values.len();
+    if n == 0u64 {
+        return None;
+    }
+    let mut low = 0u64;
+    let mut high = n;
+    while low < high {
+        let middle = low + (high - low) / 2u64;
+        let candidate = values[middle];
+        if candidate == wanted {
+            return Some(middle);
+        }
+        if candidate < wanted {
+            low = middle + 1u64;
+        } else {
+            high = middle;
+        }
+    }
+    None
+}
+
+// The index of the first element not less than `wanted` — the insertion point
+// that keeps the vector sorted.
+pub fn lower_bound(values: &Vec<Int32>, wanted: Int32) -> UInt64 {
+    let n = values.len();
+    let mut low = 0u64;
+    let mut high = n;
+    while low < high {
+        let middle = low + (high - low) / 2u64;
+        if values[middle] < wanted {
+            low = middle + 1u64;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
+pub fn linear_max(values: &Vec<Int32>) -> Int32 {
+    let mut best = 0;
+    let mut seen = false;
+    for value in values {
+        if !seen {
+            best = *value;
+            seen = true;
+        } else {
+            if *value > best {
+                best = *value;
+            }
+        }
+    }
+    best
+}

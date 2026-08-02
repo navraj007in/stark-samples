@@ -1,0 +1,74 @@
+// Simple statistics — a second module with its own tests.
+
+pub fn mean(values: &Vec<Int32>) -> Int32 {
+    if values.is_empty() {
+        return 0;
+    }
+    let mut total = 0;
+    for value in values {
+        total = total + *value;
+    }
+    total / values.len() as Int32
+}
+
+pub fn median(values: &mut Vec<Int32>) -> Int32 {
+    let n = values.len();
+    if n == 0u64 {
+        return 0;
+    }
+    sort(values);
+    values[n / 2u64]
+}
+
+pub fn sort(values: &mut Vec<Int32>) {
+    let n = values.len();
+    let mut i = 1u64;
+    while i < n {
+        let mut j = i;
+        while j > 0u64 {
+            let left = values[j - 1u64];
+            let right = values[j];
+            if left <= right {
+                break;
+            }
+            values[j - 1u64] = right;
+            values[j] = left;
+            j = j - 1u64;
+        }
+        i = i + 1u64;
+    }
+}
+
+fn test_mean_of_empty_is_zero() {
+    let empty: Vec<Int32> = Vec::new();
+    assert_eq(mean(&empty), 0);
+}
+
+fn test_mean_truncates() {
+    let mut values: Vec<Int32> = Vec::new();
+    values.push(1);
+    values.push(2);
+    assert_eq(mean(&values), 1);
+}
+
+fn test_sort_is_ordered_and_stable_in_length() {
+    let mut values: Vec<Int32> = Vec::new();
+    values.push(5);
+    values.push(2);
+    values.push(9);
+    values.push(2);
+    sort(&mut values);
+    assert_eq(values.len(), 4u64);
+    assert_eq(values[0], 2);
+    assert_eq(values[1], 2);
+    assert_eq(values[2], 5);
+    assert_eq(values[3], 9);
+}
+
+fn test_median_picks_the_middle() {
+    let mut values: Vec<Int32> = Vec::new();
+    values.push(7);
+    values.push(1);
+    values.push(5);
+    assert_eq(median(&mut values), 5);
+}

@@ -1,0 +1,41 @@
+// An integration program. `stark test` compiles and runs each `tests/*.stark`
+// as its own program; a non-zero exit or a trap is a failure.
+
+fn main() {
+    let mut value = 1;
+    while value <= 50 {
+        let text = to_roman(value);
+        assert(text.len() > 0u64);
+        value = value + 1;
+    }
+    println("integration: 50 numerals formatted");
+}
+
+fn to_roman(mut value: Int32) -> String {
+    let mut out = String::new();
+    let values: [Int32; 13] = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
+    let symbols: [&str; 13] = [
+        "M",
+        "CM",
+        "D",
+        "CD",
+        "C",
+        "XC",
+        "L",
+        "XL",
+        "X",
+        "IX",
+        "V",
+        "IV",
+        "I",
+    ];
+    let mut i = 0u64;
+    while i < 13u64 {
+        while value >= values[i] {
+            out.push_str(symbols[i]);
+            value = value - values[i];
+        }
+        i = i + 1u64;
+    }
+    out
+}

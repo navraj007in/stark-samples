@@ -1,0 +1,36 @@
+// DEFECT 6 (false positive). Operator desugaring consults only FUNCTION-level
+// generic bounds, so an impl-level bound is invisible inside a method body.
+//
+//   starkc check 06-impl-bounds-invisible-to-operators.stark
+//     -> E0500 type 'T' does not satisfy operator trait 'Ord'
+//
+// Expected: accepted. The impl declares `T: Ord`.
+//
+// Note the contrast: `largest`, the free function below, is accepted with the
+// same comparison and the same bound.
+
+struct Pair<T> { a: T, b: T }
+
+impl<T: Ord> Pair<T> {
+    fn larger(&self) -> &T {
+        if self.a > self.b {
+            &self.a
+        } else {
+            &self.b
+        }
+    }
+}
+
+fn largest<T: Ord>(a: T, b: T) -> T {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+fn main() {
+    let pair = Pair { a: 4, b: 9 };
+    println(*pair.larger());
+    println(largest(4, 9));
+}

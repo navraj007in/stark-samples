@@ -1,0 +1,172 @@
+// An unweighted graph as an adjacency list, plus breadth-first search.
+//
+// `Vec<Vec<UInt64>>` nests without any special support: the outer vector owns
+// the inner ones, and dropping it frees all of them.
+
+pub struct Graph { pub adjacency: Vec<Vec<UInt64>> }
+
+pub fn empty(nodes: UInt64) -> Graph {
+    let mut adjacency: Vec<Vec<UInt64>> = Vec::new();
+    let mut i = 0u64;
+    while i < nodes {
+        let row: Vec<UInt64> = Vec::new();
+        adjacency.push(row);
+        i = i + 1u64;
+    }
+    Graph { adjacency: adjacency }
+}
+
+pub fn add_edge(graph: &mut Graph, from: UInt64, to: UInt64) {
+    let nodes = graph.adjacency.len();
+    if from >= nodes {
+        return;
+    }
+    if to >= nodes {
+        return;
+    }
+    // `get_mut` hands back an exclusive borrow of the row, in place.
+    match graph.adjacency.get_mut(from) {
+        Some(row) => {
+            row.push(to);
+        }
+        None => {}
+    }
+    match graph.adjacency.get_mut(to) {
+        Some(row) => {
+            row.push(from);
+        }
+        None => {}
+    }
+}
+
+// 0-1-2-3-4-5-6 in a loose mesh, with node 7 deliberately isolated.
+pub fn sample_network() -> Graph {
+    let mut graph = empty(8u64);
+    add_edge(&mut graph, 0u64, 1u64);
+    add_edge(&mut graph, 0u64, 2u64);
+    add_edge(&mut graph, 1u64, 3u64);
+    add_edge(&mut graph, 2u64, 3u64);
+    add_edge(&mut graph, 3u64, 4u64);
+    add_edge(&mut graph, 4u64, 5u64);
+    add_edge(&mut graph, 5u64, 6u64);
+    add_edge(&mut graph, 2u64, 5u64);
+    graph
+}
+
+// Breadth-first search, returning the hop count or `None` when unreachable.
+pub fn shortest_hops(graph: &Graph, from: UInt64, to: UInt64) -> Option<UInt64> {
+    let nodes = graph.adjacency.len();
+    if from >= nodes {
+        return None;
+    }
+    if to >= nodes {
+        return None;
+    }
+    if from == to {
+        return Some(0u64);
+    }
+
+    let mut visited: Vec<Bool> = Vec::new();
+    let mut distance: Vec<UInt64> = Vec::new();
+    let mut i = 0u64;
+    while i < nodes {
+        visited.push(false);
+        distance.push(0u64);
+        i = i + 1u64;
+    }
+
+    // A Vec used as a FIFO queue, with a read cursor instead of `remove(0)`.
+    // `tail` tracked the length by hand because `while head < queue.len()` used
+    // to make `queue.push` a conflict (E0101). That defect is fixed (DEV-137,
+    // CD-336); the explicit counter is kept because it also documents the
+    // queue's growth, but it is no longer required.
+    let mut queue: Vec<UInt64> = Vec::new();
+    queue.push(from);
+    visited[from] = true;
+
+    let mut head = 0u64;
+    let mut tail = 1u64;
+    while head < tail {
+        let current = queue[head];
+        head = head + 1u64;
+
+        let neighbours = neighbours_of(graph, current);
+        let count = neighbours.len();
+        let mut k = 0u64;
+        while k < count {
+            let next = neighbours[k];
+            if !visited[next] {
+                visited[next] = true;
+                distance[next] = distance[current] + 1u64;
+                if next == to {
+                    return Some(distance[next]);
+                }
+                queue.push(next);
+                tail = tail + 1u64;
+            }
+            k = k + 1u64;
+        }
+    }
+    None
+}
+
+pub fn reachable_count(graph: &Graph, from: UInt64) -> UInt64 {
+    let nodes = graph.adjacency.len();
+    if from >= nodes {
+        return 0u64;
+    }
+
+    let mut visited: Vec<Bool> = Vec::new();
+    let mut i = 0u64;
+    while i < nodes {
+        visited.push(false);
+        i = i + 1u64;
+    }
+
+    let mut stack: Vec<UInt64> = Vec::new();
+    stack.push(from);
+    visited[from] = true;
+    let mut reached = 1u64;
+
+    loop {
+        // `break` is a statement, not an expression, so it cannot be an arm's
+        // value; the deferred `let` plus Unit-valued arms is the idiom.
+        let current: UInt64;
+        match stack.pop() {
+            Some(value) => {
+                current = value;
+            }
+            None => {
+                break;
+            }
+        }
+        let neighbours = neighbours_of(graph, current);
+        let count = neighbours.len();
+        let mut k = 0u64;
+        while k < count {
+            let next = neighbours[k];
+            if !visited[next] {
+                visited[next] = true;
+                reached = reached + 1u64;
+                stack.push(next);
+            }
+            k = k + 1u64;
+        }
+    }
+    reached
+}
+
+// Copying the row out keeps the borrow of `graph` short, which matters because
+// the callers above mutate their own state while walking it.
+fn neighbours_of(graph: &Graph, node: UInt64) -> Vec<UInt64> {
+    let mut out: Vec<UInt64> = Vec::new();
+    match graph.adjacency.get(node) {
+        Some(row) => {
+            for neighbour in row {
+                out.push(*neighbour);
+            }
+        }
+        None => {}
+    }
+    out
+}

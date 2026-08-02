@@ -1,0 +1,199 @@
+// 08 — Collections and strings
+//
+// `Vec<T>`, `String`, `HashMap<K, V>`, `HashSet<T>`, `Box<T>`, fixed-size
+// arrays, and slices. All of them are owning types with no garbage collector
+// behind them: when the owner is dropped, the storage is freed.
+
+fn main() {
+    println("-- Vec<T>: growable, owning, contiguous --");
+    let mut queue: Vec<Int32> = Vec::new();
+    queue.push(10);
+    queue.push(20);
+    queue.push(30);
+    println(queue.len());
+    println(queue.is_empty());
+    println(queue[1]);
+
+    // Indexing traps on out-of-bounds; `get` returns Option instead.
+    match queue.get(1u64) {
+        Some(value) => println(*value),
+        None => println("out of range"),
+    }
+    match queue.get(99u64) {
+        Some(value) => println(*value),
+        None => println("out of range"),
+    }
+
+    // insert / remove / pop, all by index.
+    queue.insert(0u64, 5);
+    println(queue[0]);
+    let removed = queue.remove(0u64);
+    println(removed);
+    match queue.pop() {
+        Some(last) => println(last),
+        None => println("empty"),
+    }
+
+    // `append` drains one vector into another.
+    let mut extra: Vec<Int32> = Vec::new();
+    extra.push(40);
+    extra.push(50);
+    queue.append(&mut extra);
+    println(queue.len());
+    println(extra.is_empty());
+
+    // Assignment through an index is a place expression.
+    queue[0] = 99;
+    println(queue[0]);
+
+    // A `Vec` borrow is iterable directly.
+    let mut sum = 0;
+    for value in &queue {
+        sum = sum + *value;
+    }
+    println(sum);
+
+    println("-- arrays and slices --");
+    // An array has its length in its type and lives inline, not on the heap.
+    let fixed: [Int32; 5] = [2, 4, 6, 8, 10];
+    println(fixed[4]);
+    // An array has no `.len()` method — its length is part of its type. Borrow
+    // it as a slice when you want a runtime length.
+    println((&fixed[0..5]).len());
+
+    // A slice borrows a contiguous run; it does not own it.
+    let window = &fixed[1..4];
+    println(window.len());
+    println(window[0]);
+    println(slice_sum(window));
+    println(slice_sum(queue.as_slice()));
+
+    // Repeat-initialisation for large buffers.
+    let zeros: [UInt8; 8] = [0u8; 8];
+    println((&zeros[0..8]).len());
+
+    println("-- String and &str --");
+    // `String` owns and grows; `&str` borrows an existing run of UTF-8.
+    let mut text = String::from("Hello");
+    text.push(',');
+    text.push(' ');
+    text.push_str("world");
+    println(text.as_str());
+    println(text.len());
+    println(text.substring(7u64, 12u64));
+    println(text.to_uppercase());
+    println(text.contains("world"));
+    println(text.starts_with("Hello"));
+    println(text.ends_with("world"));
+    println(text.replace("world", "STARK"));
+    println("  padded  ".trim());
+
+    // Splitting and character iteration.
+    let csv = "alpha,beta,gamma";
+    let mut fields = 0;
+    for field in csv.split(",") {
+        fields = fields + 1;
+        println(field);
+    }
+    println(fields);
+
+    let mut letters = 0;
+    for ch in "héllo".chars() {
+        letters = letters + 1;
+        println(ch);
+    }
+    println(letters);
+
+    // The UTF-8 bytes behind the text — note `héllo` is 5 chars, 6 bytes.
+    println("héllo".bytes().len());
+
+    println("-- HashMap<K, V> --");
+    let mut stock: HashMap<String, Int32> = HashMap::new();
+    stock.insert(String::from("apples"), 12);
+    stock.insert(String::from("pears"), 3);
+    println(stock.len());
+    println(stock.contains_key(&String::from("apples")));
+
+    match stock.get(&String::from("pears")) {
+        Some(count) => println(*count),
+        None => println("unknown"),
+    }
+
+    // `get_mut` hands back an exclusive borrow of the value in place.
+    match stock.get_mut(&String::from("pears")) {
+        Some(count) => {
+            *count = *count + 7;
+        }
+        None => {}
+    }
+    match stock.get(&String::from("pears")) {
+        Some(count) => println(*count),
+        None => println("unknown"),
+    }
+
+    // Iteration order is not specified, so this sums rather than prints.
+    let mut units = 0;
+    for count in stock.values() {
+        units = units + *count;
+    }
+    println(units);
+
+    let mut names = 0;
+    for _name in stock.keys() {
+        names = names + 1;
+    }
+    println(names);
+
+    match stock.remove(&String::from("apples")) {
+        Some(count) => println(count),
+        None => println("was absent"),
+    }
+    println(stock.len());
+
+    println("-- HashSet<T> --");
+    let mut seen: HashSet<Int32> = HashSet::new();
+    seen.insert(3);
+    seen.insert(1);
+    seen.insert(3);
+    println(seen.len());
+    println(seen.contains(&3));
+    println(seen.contains(&7));
+
+    println("-- Box<T>: a single heap-allocated value --");
+    let boxed = Box::new(41);
+    println(Box::into_inner(boxed) + 1);
+
+    // Boxing is how a recursive type gets a finite size.
+    let tree = Node::Branch(
+        Box::new(Node::Leaf(1)),
+        Box::new(Node::Branch(Box::new(Node::Leaf(2)), Box::new(Node::Leaf(3)))),
+    );
+    // Walking it consumes it: `Box::into_inner` moves the child out.
+    println(leaf_total(tree));
+}
+
+// A recursive data type. Without `Box` the compiler cannot lay this out.
+enum Node {
+    Leaf(Int32),
+    Branch(Box<Node>, Box<Node>),
+}
+
+fn leaf_total(node: Node) -> Int32 {
+    match node {
+        Node::Leaf(value) => value,
+        Node::Branch(left, right) => {
+            leaf_total(Box::into_inner(left)) + leaf_total(Box::into_inner(right))
+        }
+    }
+}
+
+fn slice_sum(values: &[Int32]) -> Int32 {
+    let n = values.len();
+    let mut total = 0;
+    let mut i = 0u64;
+    while i < n {
+        total = total + values[i];
+        i = i + 1u64;
+    }
+    total
+}

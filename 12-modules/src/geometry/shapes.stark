@@ -1,0 +1,21 @@
+pub struct Rect { pub width: Int32, pub height: Int32 }
+
+// A public type whose field is private: constructed and read only through the
+// functions this module chooses to expose.
+pub struct Counter { hidden: Int32 }
+
+pub fn new_counter(start: Int32) -> Counter {
+    Counter { hidden: start }
+}
+
+pub fn counter_value(counter: &Counter) -> Int32 {
+    counter.hidden
+}
+
+pub fn area(rect: &Rect) -> Int32 {
+    rect.width * rect.height
+}
+
+pub fn perimeter(rect: &Rect) -> Int32 {
+    2 * (rect.width + rect.height)
+}

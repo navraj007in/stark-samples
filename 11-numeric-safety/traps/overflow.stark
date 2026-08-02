@@ -1,0 +1,7 @@
+// Integer overflow traps. It does not wrap to Int32::MIN.
+fn main() {
+    let limit: Int32 = 2147483647;
+    println("about to add 1 to Int32::MAX");
+    println(limit + 1);
+    println("this line is never reached");
+}

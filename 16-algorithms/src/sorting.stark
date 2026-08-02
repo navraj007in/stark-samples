@@ -1,0 +1,153 @@
+// Three comparison sorts. All of them sort a `&mut Vec<Int32>` in place,
+// which is the interesting case for an ownership language: the vector's
+// storage is borrowed exclusively for the duration and never copied.
+
+pub fn is_sorted(values: &Vec<Int32>) -> Bool {
+    let n = values.len();
+    if n < 2u64 {
+        return true;
+    }
+    let mut i = 1u64;
+    while i < n {
+        if values[i - 1u64] > values[i] {
+            return false;
+        }
+        i = i + 1u64;
+    }
+    true
+}
+
+// O(n^2), but the fastest of the three on nearly-sorted input.
+pub fn insertion_sort(values: &mut Vec<Int32>) {
+    // Hoisting the length is a style choice here, not a requirement: since
+    // DEV-137 was fixed (CD-336), `while i < values.len()` compiles too.
+    let n = values.len();
+    let mut i = 1u64;
+    while i < n {
+        let key = values[i];
+        let mut j = i;
+        let mut placed = false;
+        while j > 0u64 {
+            if placed {
+                break;
+            }
+            let previous = values[j - 1u64];
+            if previous <= key {
+                placed = true;
+            } else {
+                values[j] = previous;
+                j = j - 1u64;
+            }
+        }
+        values[j] = key;
+        i = i + 1u64;
+    }
+}
+
+// O(n log n) and stable. Merging allocates a scratch vector per merge, which
+// the ownership rules free automatically at the end of each call.
+pub fn merge_sort(values: &mut Vec<Int32>) {
+    let n = values.len();
+    if n < 2u64 {
+        return;
+    }
+    let sorted = merge_sort_range(values, 0u64, n);
+    let mut i = 0u64;
+    while i < n {
+        values[i] = sorted[i];
+        i = i + 1u64;
+    }
+}
+
+fn merge_sort_range(values: &Vec<Int32>, start: UInt64, end: UInt64) -> Vec<Int32> {
+    let length = end - start;
+    // Each early return builds its own vector. Returning a shared `out` from
+    // inside an `if` and then continuing to push into it below is refused with
+    // E0100: the conditional move is treated as unconditional.
+    if length == 0u64 {
+        let empty: Vec<Int32> = Vec::new();
+        return empty;
+    }
+    if length == 1u64 {
+        let mut single: Vec<Int32> = Vec::new();
+        single.push(values[start]);
+        return single;
+    }
+
+    let middle = start + length / 2u64;
+    let left = merge_sort_range(values, start, middle);
+    let right = merge_sort_range(values, middle, end);
+    let mut out: Vec<Int32> = Vec::new();
+
+    let left_len = left.len();
+    let right_len = right.len();
+    let mut i = 0u64;
+    let mut j = 0u64;
+    while i < left_len && j < right_len {
+        if left[i] <= right[j] {
+            out.push(left[i]);
+            i = i + 1u64;
+        } else {
+            out.push(right[j]);
+            j = j + 1u64;
+        }
+    }
+    while i < left_len {
+        out.push(left[i]);
+        i = i + 1u64;
+    }
+    while j < right_len {
+        out.push(right[j]);
+        j = j + 1u64;
+    }
+    out
+}
+
+// Lomuto partition, with the middle element chosen as the pivot so that the
+// already-sorted case does not degrade to O(n^2).
+pub fn quick_sort(values: &mut Vec<Int32>) {
+    let n = values.len();
+    if n < 2u64 {
+        return;
+    }
+    quick_sort_range(values, 0u64, n - 1u64);
+}
+
+fn quick_sort_range(values: &mut Vec<Int32>, low: UInt64, high: UInt64) {
+    if low >= high {
+        return;
+    }
+    let pivot_index = partition(values, low, high);
+    if pivot_index > low {
+        quick_sort_range(values, low, pivot_index - 1u64);
+    }
+    quick_sort_range(values, pivot_index + 1u64, high);
+}
+
+fn partition(values: &mut Vec<Int32>, low: UInt64, high: UInt64) -> UInt64 {
+    let middle = low + (high - low) / 2u64;
+    swap_at(values, middle, high);
+    let pivot = values[high];
+
+    let mut boundary = low;
+    let mut i = low;
+    while i < high {
+        if values[i] <= pivot {
+            swap_at(values, i, boundary);
+            boundary = boundary + 1u64;
+        }
+        i = i + 1u64;
+    }
+    swap_at(values, boundary, high);
+    boundary
+}
+
+fn swap_at(values: &mut Vec<Int32>, a: UInt64, b: UInt64) {
+    if a == b {
+        return;
+    }
+    let left = values[a];
+    let right = values[b];
+    values[a] = right;
+    values[b] = left;
+}

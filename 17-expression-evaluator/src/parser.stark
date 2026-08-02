@@ -1,0 +1,212 @@
+// A recursive-descent parser with precedence climbing.
+//
+// Grammar:
+//
+//   expression := term (('+' | '-') term)*
+//   term       := unary (('*' | '/' | '%') unary)*
+//   unary      := '-' unary | power
+//   power      := primary ('^' unary)?          -- right associative
+//   primary    := NUMBER
+//               | NAME
+//               | NAME '(' expression (',' expression)? ')'
+//               | '(' expression ')'
+//
+// The parser owns the token vector and the arena, and walks the tokens with a
+// cursor. Each production returns the id of the node it appended, which the
+// caller then embeds in its own node.
+
+use super::token::Token;
+use super::ast::Arena;
+use super::ast::Node;
+use super::ast::Op;
+
+pub struct Parser { tokens: Vec<Token>, position: UInt64, pub arena: Arena }
+
+pub struct ParseError { pub message: String, pub position: UInt64 }
+
+// The successful result of a parse: the arena that owns every node, and the
+// id of the root.
+pub struct Parsed { pub arena: Arena, pub root: UInt64 }
+
+pub fn parse(tokens: Vec<Token>) -> Result<Parsed, ParseError> {
+    let mut parser = Parser { tokens: tokens, position: 0u64, arena: super::ast::new_arena() };
+    let root = parse_expression(&mut parser)?;
+
+    // The trailing token is inspected and DESCRIBED before the arena is moved
+    // out of the parser: holding the borrow `peek` takes across the arm that
+    // moves `parser.arena` is refused (E0101).
+    let trailing = peek(&parser);
+    let at_end = is_end(&trailing);
+    if !at_end {
+        let mut message = String::from("unexpected ");
+        message.push_str(super::token::describe(&trailing).as_str());
+        message.push_str(" after a complete expression");
+        return Err(ParseError { message: message, position: parser.position });
+    }
+    Ok(Parsed { arena: parser.arena, root: root })
+}
+
+fn is_end(token: &Token) -> Bool {
+    match *token {
+        Token::End => true,
+        _other => false,
+    }
+}
+
+fn peek(parser: &Parser) -> Token {
+    let length = parser.tokens.len();
+    if parser.position >= length {
+        return Token::End;
+    }
+    super::token::clone_token(&parser.tokens[parser.position])
+}
+
+fn advance(parser: &mut Parser) {
+    let length = parser.tokens.len();
+    if parser.position < length {
+        parser.position = parser.position + 1u64;
+    }
+}
+
+fn parse_expression(parser: &mut Parser) -> Result<UInt64, ParseError> {
+    let mut left = parse_term(parser)?;
+    loop {
+        // `break` is a statement, not an expression, so it cannot be an arm's
+        // value: the deferred `let` plus Unit-valued arms is the idiom.
+        let op: Op;
+        match peek(parser) {
+            Token::Plus => {
+                op = Op::Add;
+            }
+            Token::Minus => {
+                op = Op::Sub;
+            }
+            _other => {
+                break;
+            }
+        }
+        advance(parser);
+        let right = parse_term(parser)?;
+        left = super::ast::push(&mut parser.arena, Node::Binary(op, left, right));
+    }
+    Ok(left)
+}
+
+fn parse_term(parser: &mut Parser) -> Result<UInt64, ParseError> {
+    let mut left = parse_unary(parser)?;
+    loop {
+        let op: Op;
+        match peek(parser) {
+            Token::Star => {
+                op = Op::Mul;
+            }
+            Token::Slash => {
+                op = Op::Div;
+            }
+            Token::Percent => {
+                op = Op::Rem;
+            }
+            _other => {
+                break;
+            }
+        }
+        advance(parser);
+        let right = parse_unary(parser)?;
+        left = super::ast::push(&mut parser.arena, Node::Binary(op, left, right));
+    }
+    Ok(left)
+}
+
+fn parse_unary(parser: &mut Parser) -> Result<UInt64, ParseError> {
+    match peek(parser) {
+        Token::Minus => {
+            advance(parser);
+            let inner = parse_unary(parser)?;
+            Ok(super::ast::push(&mut parser.arena, Node::Negate(inner)))
+        }
+        _other => parse_power(parser),
+    }
+}
+
+// Right associative: `2 ^ 3 ^ 2` parses as `2 ^ (3 ^ 2)`.
+fn parse_power(parser: &mut Parser) -> Result<UInt64, ParseError> {
+    let base = parse_primary(parser)?;
+    match peek(parser) {
+        Token::Caret => {
+            advance(parser);
+            let exponent = parse_unary(parser)?;
+            Ok(super::ast::push(&mut parser.arena, Node::Binary(Op::Pow, base, exponent)))
+        }
+        _other => Ok(base),
+    }
+}
+
+fn parse_primary(parser: &mut Parser) -> Result<UInt64, ParseError> {
+    match peek(parser) {
+        Token::Number(value) => {
+            advance(parser);
+            Ok(super::ast::push(&mut parser.arena, Node::Literal(value)))
+        }
+        Token::Name(name) => {
+            advance(parser);
+            parse_after_name(parser, name)
+        }
+        Token::LParen => {
+            advance(parser);
+            let inner = parse_expression(parser)?;
+            match peek(parser) {
+                Token::RParen => {
+                    advance(parser);
+                    Ok(inner)
+                }
+                other => {
+                    let mut message = String::from("expected ')' but found ");
+                    message.push_str(super::token::describe(&other).as_str());
+                    Err(ParseError { message: message, position: parser.position })
+                }
+            }
+        }
+        other => {
+            let mut message = String::from("expected a value but found ");
+            message.push_str(super::token::describe(&other).as_str());
+            Err(ParseError { message: message, position: parser.position })
+        }
+    }
+}
+
+// A name is either a variable or the head of a call.
+fn parse_after_name(parser: &mut Parser, name: String) -> Result<UInt64, ParseError> {
+    match peek(parser) {
+        Token::LParen => {
+            advance(parser);
+            let first = parse_expression(parser)?;
+            match peek(parser) {
+                Token::Comma => {
+                    advance(parser);
+                    let second = parse_expression(parser)?;
+                    expect_rparen(parser)?;
+                    Ok(super::ast::push(&mut parser.arena, Node::Call2(name, first, second)))
+                }
+                _other => {
+                    expect_rparen(parser)?;
+                    Ok(super::ast::push(&mut parser.arena, Node::Call(name, first)))
+                }
+            }
+        }
+        _other => Ok(super::ast::push(&mut parser.arena, Node::Variable(name))),
+    }
+}
+
+fn expect_rparen(parser: &mut Parser) -> Result<Bool, ParseError> {
+    match peek(parser) {
+        Token::RParen => {
+            advance(parser);
+            Ok(true)
+        }
+        other => {
+            let mut message = String::from("expected ')' to close the call, found ");
+            message.push_str(super::token::describe(&other).as_str());
+            Err(ParseError { message: message, position: parser.position })
+        }
+    }
+}

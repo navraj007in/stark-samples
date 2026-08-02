@@ -1,0 +1,173 @@
+// 11 — Numeric semantics and trapping
+//
+// STARK does not wrap, saturate, or produce undefined behaviour on arithmetic
+// mistakes. Integer overflow, division by zero, remainder by zero, indexing
+// out of bounds, and a failing `as` cast ALL TRAP — in every build mode,
+// debug and release alike. A trap aborts: destructors do not run.
+//
+// This program stays inside the safe envelope and shows how to check first.
+// The programs in `traps/` each perform exactly one trapping operation, so
+// you can see the diagnostic. Run them with the single-file driver:
+//
+//     starkc run traps/overflow.stark
+//     starkc run traps/divide-by-zero.stark
+//     starkc run traps/remainder-by-zero.stark
+//     starkc run traps/index-out-of-bounds.stark
+//     starkc run traps/cast-out-of-range.stark
+//     starkc run traps/panic-aborts.stark
+
+fn main() {
+    println("-- the integer types are explicit about width and sign --");
+    let i8_max: Int8 = 127i8;
+    let u8_max: UInt8 = 255u8;
+    let i32_max: Int32 = 2147483647;
+    let u64_max: UInt64 = 18446744073709551615u64;
+    println(i8_max);
+    println(u8_max);
+    println(i32_max);
+    println(u64_max);
+
+    println("-- checking BEFORE the operation, instead of catching after --");
+    match checked_add(2000000000, 2000000000) {
+        Some(sum) => println(sum),
+        None => println("would overflow Int32"),
+    }
+    match checked_add(2, 3) {
+        Some(sum) => println(sum),
+        None => println("would overflow Int32"),
+    }
+
+    match checked_div(10, 3) {
+        Some(q) => println(q),
+        None => println("division by zero"),
+    }
+    match checked_div(10, 0) {
+        Some(q) => println(q),
+        None => println("division by zero"),
+    }
+
+    println("-- the one asymmetry: negating the most negative value --");
+    // `Int32::MIN` has no positive counterpart, so `-x` traps for it.
+    match checked_neg(-2147483647) {
+        Some(n) => println(n),
+        None => println("cannot negate"),
+    }
+
+    println("-- casts are checked, so widen deliberately --");
+    let small: UInt8 = 200u8;
+    // Widening always succeeds.
+    let widened = small as Int32;
+    println(widened);
+    // Narrowing may not, so test the range first.
+    println(narrow_to_u8(200));
+    println(narrow_to_u8(300));
+
+    println("-- float to integer truncates toward zero, and is range-checked --");
+    println(2.9 as Int32);
+    println(-2.9 as Int32);
+    println(safe_trunc(1e9));
+    println(safe_trunc(1e30));
+
+    println("-- integer division truncates toward zero --");
+    println(7 / 2);
+    println(-7 / 2);
+    println(7 % 2);
+    println(-7 % 2);
+
+    println("-- floats follow IEEE 754, which is why they are not Ord --");
+    let a = 0.1;
+    let b = 0.2;
+    println(a + b);
+    println(a + b == 0.3);
+    let nan = zero_over_zero();
+    println(nan == nan);
+    println(1.0 / 0.0);
+    println(-1.0 / 0.0);
+
+    println("-- bounds checks --");
+    let values: [Int32; 3] = [10, 20, 30];
+    println(at(&values[0..3], 1u64));
+    println(at(&values[0..3], 9u64));
+
+    println("-- mixed-width arithmetic requires an explicit cast --");
+    let wide: Int64 = 1000000i64;
+    let narrow: Int32 = 3;
+    println(wide * narrow as Int64);
+
+    println("done");
+}
+
+// `Int32::MIN` cannot be WRITTEN as a literal: `-2147483648` lexes as a unary
+// minus applied to the literal `2147483648`, which is already out of range for
+// `Int32` (E0008). Building it by subtraction is the workaround.
+fn int32_min() -> Int32 {
+    -2147483647 - 1
+}
+
+// The checked wrappers. Each proves the operation is safe before performing
+// it, which is the only way to avoid a trap — there is no `try`/`catch`.
+fn checked_add(a: Int32, b: Int32) -> Option<Int32> {
+    if b > 0 {
+        if a > 2147483647 - b {
+            return None;
+        }
+    }
+    if b < 0 {
+        if a < int32_min() - b {
+            return None;
+        }
+    }
+    Some(a + b)
+}
+
+fn checked_div(a: Int32, b: Int32) -> Option<Int32> {
+    if b == 0 {
+        return None;
+    }
+    // The other trapping case: MIN / -1 has no representable result.
+    if b == -1 {
+        if a == int32_min() {
+            return None;
+        }
+    }
+    Some(a / b)
+}
+
+fn checked_neg(value: Int32) -> Option<Int32> {
+    if value == int32_min() {
+        return None;
+    }
+    Some(-value)
+}
+
+fn narrow_to_u8(value: Int32) -> Int32 {
+    if value < 0 {
+        return -1;
+    }
+    if value > 255 {
+        return -1;
+    }
+    value as UInt8 as Int32
+}
+
+fn safe_trunc(value: Float64) -> Int32 {
+    if value > 2147483647.0 {
+        return 2147483647;
+    }
+    if value < -2147483648.0 {
+        return int32_min();
+    }
+    value as Int32
+}
+
+fn at(values: &[Int32], index: UInt64) -> Int32 {
+    if index >= values.len() {
+        return -1;
+    }
+    values[index]
+}
+
+fn zero_over_zero() -> Float64 {
+    let zero = 0.0;
+    zero / zero
+}

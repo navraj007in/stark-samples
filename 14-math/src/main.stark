@@ -1,0 +1,292 @@
+// 14 — Numerics in practice
+//
+// The math surface from `06-Standard-Library.md`, used to build something:
+// vectors, a 3x3 matrix, Newton's method, numeric integration, and a small
+// statistics pass. Everything here is pure Core v1 — no host capabilities, so
+// it runs identically under the interpreter and a native build.
+
+struct Vec3 { x: Float64, y: Float64, z: Float64 }
+
+impl Copy for Vec3 {
+}
+
+impl Display for Vec3 {
+    fn fmt(&self) -> String {
+        let mut out = String::from("(");
+        out.push_str(float_to_string(self.x, 3).as_str());
+        out.push_str(", ");
+        out.push_str(float_to_string(self.y, 3).as_str());
+        out.push_str(", ");
+        out.push_str(float_to_string(self.z, 3).as_str());
+        out.push(')');
+        out
+    }
+}
+
+fn add3(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+fn scale3(a: Vec3, k: Float64) -> Vec3 {
+    Vec3 { x: a.x * k, y: a.y * k, z: a.z * k }
+}
+
+fn dot3(a: Vec3, b: Vec3) -> Float64 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn cross3(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+
+fn length3(a: Vec3) -> Float64 {
+    sqrt(dot3(a, a))
+}
+
+fn normalize3(a: Vec3) -> Vec3 {
+    let length = length3(a);
+    if length == 0.0 {
+        return a;
+    }
+    scale3(a, 1.0 / length)
+}
+
+// -- a 3x3 matrix, stored row-major in a fixed array -------------------------
+
+struct Mat3 { m: [Float64; 9] }
+
+fn mat3_identity() -> Mat3 {
+    Mat3 { m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] }
+}
+
+fn mat3_rotation_z(radians: Float64) -> Mat3 {
+    let c = cos(radians);
+    let s = sin(radians);
+    Mat3 { m: [c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0] }
+}
+
+fn mat3_mul(a: &Mat3, b: &Mat3) -> Mat3 {
+    let mut out: [Float64; 9] = [0.0; 9];
+    let mut row = 0u64;
+    while row < 3u64 {
+        let mut col = 0u64;
+        while col < 3u64 {
+            let mut total = 0.0;
+            let mut k = 0u64;
+            while k < 3u64 {
+                total = total + a.m[row * 3u64 + k] * b.m[k * 3u64 + col];
+                k = k + 1u64;
+            }
+            out[row * 3u64 + col] = total;
+            col = col + 1u64;
+        }
+        row = row + 1u64;
+    }
+    Mat3 { m: out }
+}
+
+fn mat3_apply(a: &Mat3, v: Vec3) -> Vec3 {
+    Vec3 {
+        x: a.m[0u64] * v.x + a.m[1u64] * v.y + a.m[2u64] * v.z,
+        y: a.m[3u64] * v.x + a.m[4u64] * v.y + a.m[5u64] * v.z,
+        z: a.m[6u64] * v.x + a.m[7u64] * v.y + a.m[8u64] * v.z,
+    }
+}
+
+fn mat3_determinant(a: &Mat3) -> Float64 {
+    a.m[0u64] * (a.m[4u64] * a.m[8u64] - a.m[5u64] * a.m[7u64]) - a.m[1u64] * (a.m[3u64] * a.m[8u64] - a.m[5u64] * a.m[6u64]) + a.m[2u64] * (a.m[3u64] * a.m[7u64] - a.m[4u64] * a.m[6u64])
+}
+
+// -- root finding and integration -------------------------------------------
+
+// Newton's method for the positive root of x^2 - target.
+fn newton_sqrt(target: Float64, iterations: Int32) -> Float64 {
+    if target <= 0.0 {
+        return 0.0;
+    }
+    let mut guess = target;
+    let mut i = 0;
+    while i < iterations {
+        guess = 0.5 * (guess + target / guess);
+        i = i + 1;
+    }
+    guess
+}
+
+// Simpson's rule over sin(x), which integrates exactly to 2 across [0, PI].
+fn integrate_sin(steps: Int32) -> Float64 {
+    let a = 0.0;
+    let b = PI;
+    let n = (steps * 2) as Float64;
+    let h = (b - a) / n;
+    let mut total = sin(a) + sin(b);
+    let mut i = 1;
+    while i < steps * 2 {
+        let x = a + i as Float64 * h;
+        if i % 2 == 1 {
+            total = total + 4.0 * sin(x);
+        } else {
+            total = total + 2.0 * sin(x);
+        }
+        i = i + 1;
+    }
+    total * h / 3.0
+}
+
+// -- statistics --------------------------------------------------------------
+
+fn mean(values: &Vec<Float64>) -> Float64 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let mut total = 0.0;
+    for value in values {
+        total = total + *value;
+    }
+    total / values.len() as Float64
+}
+
+fn stddev(values: &Vec<Float64>) -> Float64 {
+    let n = values.len();
+    if n < 2u64 {
+        return 0.0;
+    }
+    let average = mean(values);
+    let mut sum_squares = 0.0;
+    for value in values {
+        let delta = *value - average;
+        sum_squares = sum_squares + delta * delta;
+    }
+    sqrt(sum_squares / (n - 1u64) as Float64)
+}
+
+fn main() {
+    println("-- constants and elementary functions --");
+    println(PI);
+    println(E);
+    println(sqrt(2.0));
+    println(pow(2.0, 10.0));
+    println(exp(1.0));
+    println(log(E));
+    println(log10(1000.0));
+    println(abs(-5));
+    println(abs(-5.5));
+    println(clamp(15, 0, 10));
+    println(math::min(3, 9));
+    println(math::max(3, 9));
+    println(floor(2.7));
+    println(ceil(2.1));
+    println(round(2.5));
+    println(trunc(-2.7));
+
+    println("-- trigonometry --");
+    println(sin(PI / 2.0));
+    println(cos(0.0));
+    println(tan(PI / 4.0));
+    println(atan2(1.0, 1.0));
+    println(asin(1.0));
+    println(acos(0.0));
+
+    println("-- 3D vectors --");
+    let a = Vec3 { x: 1.0, y: 2.0, z: 3.0 };
+    let b = Vec3 { x: 4.0, y: 5.0, z: 6.0 };
+    println(add3(a, b));
+    println(dot3(a, b));
+    println(cross3(a, b));
+    println(length3(a));
+    println(normalize3(a));
+    println(length3(normalize3(a)));
+
+    println("-- 3x3 matrices --");
+    let identity = mat3_identity();
+    let quarter_turn = mat3_rotation_z(PI / 2.0);
+    let half_turn = mat3_mul(&quarter_turn, &quarter_turn);
+    println(mat3_determinant(&identity));
+    println(mat3_determinant(&quarter_turn));
+    let unit_x = Vec3 { x: 1.0, y: 0.0, z: 0.0 };
+    println(mat3_apply(&quarter_turn, unit_x));
+    println(mat3_apply(&half_turn, unit_x));
+
+    println("-- Newton's method against the built-in sqrt --");
+    println(newton_sqrt(2.0, 6));
+    println(sqrt(2.0));
+    println(abs(newton_sqrt(2.0, 6) - sqrt(2.0)) < 0.0000001);
+
+    println("-- Simpson's rule: the integral of sin over [0, PI] is 2 --");
+    println(integrate_sin(50));
+    println(abs(integrate_sin(50) - 2.0) < 0.000001);
+
+    println("-- statistics --");
+    let mut samples: Vec<Float64> = Vec::new();
+    samples.push(2.0);
+    samples.push(4.0);
+    samples.push(4.0);
+    samples.push(4.0);
+    samples.push(5.0);
+    samples.push(5.0);
+    samples.push(7.0);
+    samples.push(9.0);
+    println(mean(&samples));
+    println(stddev(&samples));
+}
+
+// Fixed-point float rendering, since Core v1 has no format strings.
+fn float_to_string(value: Float64, places: Int32) -> String {
+    let mut out = String::new();
+    let mut v = value;
+    if v < 0.0 {
+        out.push('-');
+        v = -v;
+    }
+    let mut scale = 1.0;
+    let mut i = 0;
+    while i < places {
+        scale = scale * 10.0;
+        i = i + 1;
+    }
+    let scaled = round(v * scale);
+    let whole = (scaled / scale) as Int64;
+    let fraction = (scaled - whole as Float64 * scale) as Int64;
+    out.push_str(int64_to_string(whole).as_str());
+    out.push('.');
+    let digits = int64_to_string(fraction);
+    // The zero padding is computed up front rather than rebuilding the string
+    // in a loop. This was once forced by a compiler defect (E0101 on a `len()`
+    // call in a `while` condition, DEV-137, fixed in CD-336); it is kept
+    // because computing the width once is simply clearer.
+    let width = digits.len() as Int32;
+    let mut pad = places - width;
+    while pad > 0 {
+        out.push('0');
+        pad = pad - 1;
+    }
+    out.push_str(digits.as_str());
+    out
+}
+
+fn int64_to_string(value: Int64) -> String {
+    if value == 0i64 {
+        return String::from("0");
+    }
+    let mut digits: Vec<Char> = Vec::new();
+    let mut n = value;
+    let negative = n < 0i64;
+    if negative {
+        n = -n;
+    }
+    while n > 0i64 {
+        let digit = (n % 10i64) as Int32;
+        digits.push(Char::from_u32((48 + digit) as UInt32).unwrap());
+        n = n / 10i64;
+    }
+    let mut out = String::new();
+    if negative {
+        out.push('-');
+    }
+    let mut i = digits.len();
+    while i > 0u64 {
+        i = i - 1u64;
+        out.push(digits[i]);
+    }
+    out
+}

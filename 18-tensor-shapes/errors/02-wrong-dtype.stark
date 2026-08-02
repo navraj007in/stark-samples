@@ -1,0 +1,13 @@
+// Raw UInt8 pixels handed straight to a Float32 model — the `cast` was
+// forgotten.
+model Resnet50V17<N: Dim> {
+    input data: Tensor<Float32, [N, 3, 224, 224]>;
+    output resnetv17_dense0_fwd: Tensor<Float32, [N, 1000]>;
+}
+
+fn classify<N: Dim>(
+    model: Resnet50V17,
+    pixels: Tensor<UInt8, [N, 3, 224, 224]>,
+) {
+    model.predict(&pixels);
+}

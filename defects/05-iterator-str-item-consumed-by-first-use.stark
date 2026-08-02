@@ -1,0 +1,18 @@
+// DEFECT 5 (soundness). The `&str` an iterator yields is consumed by its first
+// use. A shared borrow must be usable any number of times.
+//
+//   starkc check 05-iterator-str-item-consumed-by-first-use.stark  -> OK
+//   starkc run   05-iterator-str-item-consumed-by-first-use.stark
+//     -> runtime error: use of unavailable value
+//
+// Expected: accepted and executed; `word` is a `&str` and is not moved by
+// `String::from`.
+
+fn main() {
+    for word in "alpha beta".split(" ") {
+        let first = String::from(word);
+        let second = String::from(word);
+        println(first.as_str());
+        println(second.as_str());
+    }
+}

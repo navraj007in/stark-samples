@@ -1,0 +1,9 @@
+// Integer division by zero traps. Float division by zero does NOT — it
+// produces an IEEE infinity, which is why only the integer case is here.
+fn main() {
+    let numerator = 10;
+    let denominator = 0;
+    println("about to divide by zero");
+    println(numerator / denominator);
+    println("this line is never reached");
+}

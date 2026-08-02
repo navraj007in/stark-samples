@@ -1,0 +1,350 @@
+// The abstract syntax tree, stored in an ARENA.
+//
+// The obvious shape for a tree is `Binary(Op, Box<Expr>, Box<Expr>)`, and
+// Core v1 will happily build that — sample 08 does. What it will NOT do is let
+// you WALK it by reference: `Box<T>` cannot be dereferenced, so a function
+// receiving a `&Box<Expr>` child has no way to look inside it. Traversal is
+// only possible by consuming the tree with `Box::into_inner`, which is fine
+// for one pass and useless when you want to render, evaluate, and measure the
+// same tree.
+//
+// So the nodes live in one `Vec` and children are indices into it. The arena
+// owns every node, ids are `Copy`, and any number of read-only walks can run
+// over the same tree. This is a standard technique in ownership languages and
+// it is the right answer here, not a workaround for its own sake.
+
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Pow,
+}
+
+pub enum Node {
+    Literal(Int64),
+    Variable(String),
+    Negate(UInt64),
+    Binary(Op, UInt64, UInt64),
+    Call(String, UInt64),
+    Call2(String, UInt64, UInt64),
+}
+
+pub struct Arena { pub nodes: Vec<Node> }
+
+pub fn new_arena() -> Arena {
+    Arena { nodes: Vec::new() }
+}
+
+// Appending returns the new node's id, which is what the parser threads back
+// up into its parent.
+pub fn push(arena: &mut Arena, node: Node) -> UInt64 {
+    let id = arena.nodes.len();
+    arena.nodes.push(node);
+    id
+}
+
+pub fn node(arena: &Arena, id: UInt64) -> &Node {
+    &arena.nodes[id]
+}
+
+pub fn op_symbol(op: &Op) -> String {
+    match *op {
+        Op::Add => String::from("+"),
+        Op::Sub => String::from("-"),
+        Op::Mul => String::from("*"),
+        Op::Div => String::from("/"),
+        Op::Rem => String::from("%"),
+        Op::Pow => String::from("^"),
+    }
+}
+
+// Rendering the tree back out, fully parenthesised. This is how the samples
+// show that precedence and associativity were parsed the way they read.
+pub fn render(arena: &Arena, id: UInt64) -> String {
+    match *node(arena, id) {
+        Node::Literal(value) => int64_to_string(value),
+        Node::Variable(name) => name.clone(),
+        Node::Negate(inner) => {
+            let mut out = String::from("(-");
+            out.push_str(render(arena, inner).as_str());
+            out.push(')');
+            out
+        }
+        Node::Binary(op, left, right) => {
+            let mut out = String::from("(");
+            out.push_str(render(arena, left).as_str());
+            out.push(' ');
+            out.push_str(op_symbol(&op).as_str());
+            out.push(' ');
+            out.push_str(render(arena, right).as_str());
+            out.push(')');
+            out
+        }
+        Node::Call(name, argument) => {
+            let mut out = name.clone();
+            out.push('(');
+            out.push_str(render(arena, argument).as_str());
+            out.push(')');
+            out
+        }
+        Node::Call2(name, first, second) => {
+            let mut out = name.clone();
+            out.push('(');
+            out.push_str(render(arena, first).as_str());
+            out.push_str(", ");
+            out.push_str(render(arena, second).as_str());
+            out.push(')');
+            out
+        }
+    }
+}
+
+pub fn node_count(arena: &Arena, id: UInt64) -> UInt64 {
+    match *node(arena, id) {
+        Node::Literal(_value) => 1u64,
+        Node::Variable(_name) => 1u64,
+        Node::Negate(inner) => 1u64 + node_count(arena, inner),
+        Node::Binary(_op, left, right) => {
+            1u64 + node_count(arena, left) + node_count(arena, right)
+        }
+        Node::Call(_name, argument) => 1u64 + node_count(arena, argument),
+        Node::Call2(_name, first, second) => {
+            1u64 + node_count(arena, first) + node_count(arena, second)
+        }
+    }
+}
+
+pub fn depth(arena: &Arena, id: UInt64) -> UInt64 {
+    match *node(arena, id) {
+        Node::Literal(_value) => 1u64,
+        Node::Variable(_name) => 1u64,
+        Node::Negate(inner) => 1u64 + depth(arena, inner),
+        Node::Binary(_op, left, right) => 1u64 + larger(depth(arena, left), depth(arena, right)),
+        Node::Call(_name, argument) => 1u64 + depth(arena, argument),
+        Node::Call2(_name, first, second) => {
+            1u64 + larger(depth(arena, first), depth(arena, second))
+        }
+    }
+}
+
+// Constant folding: a second, independent walk over the same arena that emits
+// new nodes into it. Proof that the arena is not a one-shot structure.
+pub fn fold_constants(arena: &mut Arena, id: UInt64) -> UInt64 {
+    let folded = fold_children(arena, id);
+    folded
+}
+
+fn fold_children(arena: &mut Arena, id: UInt64) -> UInt64 {
+    // Read what is needed BEFORE any mutation, so the shared borrow of the
+    // arena has ended by the time nodes are appended.
+    let mut op_kind = 7;
+    let mut left = 0u64;
+    let mut right = 0u64;
+    let mut inner = 0u64;
+    match *node(arena, id) {
+        Node::Binary(op, a, b) => {
+            op_kind = op_index(&op);
+            left = a;
+            right = b;
+        }
+        Node::Negate(a) => {
+            op_kind = 6;
+            inner = a;
+        }
+        Node::Literal(_value) => {}
+        Node::Variable(_name) => {}
+        Node::Call(_name, _argument) => {}
+        Node::Call2(_name, _first, _second) => {}
+    }
+
+    if op_kind == 7 {
+        return id;
+    }
+
+    if op_kind == 6 {
+        let folded_inner = fold_children(arena, inner);
+        match literal_value(arena, folded_inner) {
+            Some(value) => {
+                if value != int64_min() {
+                    return push(arena, Node::Literal(-value));
+                }
+            }
+            None => {}
+        }
+        return push(arena, Node::Negate(folded_inner));
+    }
+
+    let folded_left = fold_children(arena, left);
+    let folded_right = fold_children(arena, right);
+    let a = literal_value(arena, folded_left);
+    let b = literal_value(arena, folded_right);
+    match a {
+        Some(x) => match b {
+            Some(y) => match constant_result(op_kind, x, y) {
+                Some(value) => {
+                    return push(arena, Node::Literal(value));
+                }
+                None => {}
+            }
+            None => {}
+        }
+        None => {}
+    }
+    push(arena, Node::Binary(op_from_index(op_kind), folded_left, folded_right))
+}
+
+fn literal_value(arena: &Arena, id: UInt64) -> Option<Int64> {
+    match *node(arena, id) {
+        Node::Literal(value) => Some(value),
+        Node::Variable(_name) => None,
+        Node::Negate(_inner) => None,
+        Node::Binary(_op, _left, _right) => None,
+        Node::Call(_name, _argument) => None,
+        Node::Call2(_name, _first, _second) => None,
+    }
+}
+
+// Folding is deliberately conservative: anything that could trap at run time
+// is left for the evaluator to report as a proper error value.
+fn constant_result(op_kind: Int32, a: Int64, b: Int64) -> Option<Int64> {
+    if op_kind == 0 {
+        if would_add_overflow(a, b) {
+            return None;
+        }
+        return Some(a + b);
+    }
+    if op_kind == 1 {
+        if would_add_overflow(a, -b) {
+            return None;
+        }
+        if b == int64_min() {
+            return None;
+        }
+        return Some(a - b);
+    }
+    if op_kind == 2 {
+        if a == 0i64 {
+            return Some(0i64);
+        }
+        if b == 0i64 {
+            return Some(0i64);
+        }
+        if magnitude(a) > int64_max() / magnitude(b) {
+            return None;
+        }
+        return Some(a * b);
+    }
+    if op_kind == 3 {
+        if b == 0i64 {
+            return None;
+        }
+        if b == -1i64 && a == int64_min() {
+            return None;
+        }
+        return Some(a / b);
+    }
+    if op_kind == 4 {
+        if b == 0i64 {
+            return None;
+        }
+        if b == -1i64 && a == int64_min() {
+            return None;
+        }
+        return Some(a % b);
+    }
+    None
+}
+
+fn would_add_overflow(a: Int64, b: Int64) -> Bool {
+    if b > 0i64 && a > int64_max() - b {
+        return true;
+    }
+    if b < 0i64 && a < int64_min() - b {
+        return true;
+    }
+    false
+}
+
+fn magnitude(value: Int64) -> Int64 {
+    if value == int64_min() {
+        return int64_max();
+    }
+    if value < 0i64 {
+        return -value;
+    }
+    value
+}
+
+fn op_index(op: &Op) -> Int32 {
+    match *op {
+        Op::Add => 0,
+        Op::Sub => 1,
+        Op::Mul => 2,
+        Op::Div => 3,
+        Op::Rem => 4,
+        Op::Pow => 5,
+    }
+}
+
+fn op_from_index(index: Int32) -> Op {
+    if index == 0 {
+        return Op::Add;
+    }
+    if index == 1 {
+        return Op::Sub;
+    }
+    if index == 2 {
+        return Op::Mul;
+    }
+    if index == 3 {
+        return Op::Div;
+    }
+    if index == 4 {
+        return Op::Rem;
+    }
+    Op::Pow
+}
+
+fn larger(a: UInt64, b: UInt64) -> UInt64 {
+    if a >= b {
+        return a;
+    }
+    b
+}
+
+fn int64_max() -> Int64 {
+    9223372036854775807i64
+}
+
+fn int64_min() -> Int64 {
+    -9223372036854775807i64 - 1i64
+}
+
+pub fn int64_to_string(value: Int64) -> String {
+    if value == 0i64 {
+        return String::from("0");
+    }
+    let mut digits: Vec<Char> = Vec::new();
+    let mut n = value;
+    let negative = n < 0i64;
+    if negative {
+        n = -n;
+    }
+    while n > 0i64 {
+        let digit = (n % 10i64) as Int32;
+        digits.push(Char::from_u32((48 + digit) as UInt32).unwrap());
+        n = n / 10i64;
+    }
+    let mut out = String::new();
+    if negative {
+        out.push('-');
+    }
+    let mut i = digits.len();
+    while i > 0u64 {
+        i = i - 1u64;
+        out.push(digits[i]);
+    }
+    out
+}

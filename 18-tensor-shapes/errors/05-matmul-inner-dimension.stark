@@ -1,0 +1,7 @@
+// The inner dimensions do not meet: [B, 1000] x [512, 16] is not a product.
+fn project<B: Dim>(
+    features: Tensor<Float32, [B, 1000]>,
+    weights: Tensor<Float32, [512, 16]>,
+) -> Tensor<Float32, [B, 16]> {
+    features.matmul(&weights)
+}

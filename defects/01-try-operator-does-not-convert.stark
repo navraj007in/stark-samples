@@ -1,0 +1,38 @@
+// DEFECT 1 (soundness). `?` does not convert the error type, and does not
+// require that a conversion exist.
+//
+// `low()` fails with `Low`; `viaq` returns `Result<_, High>`. There is no
+// `impl From<Low> for High` anywhere in this file. The front end ACCEPTS it,
+// and the `Low` value is propagated while being typed as `High`, so matching
+// on it reaches an arm that cannot exist.
+//
+//   starkc check 01-try-operator-does-not-convert.stark   -> OK
+//   starkc run   01-try-operator-does-not-convert.stark
+//     -> runtime error: non-exhaustive match reached
+//
+// Expected: either reject the mismatch, or apply `From` and require the impl.
+
+enum Low {
+    Bad,
+}
+enum High {
+    Other,
+}
+
+fn low() -> Result<Int32, Low> {
+    Err(Low::Bad)
+}
+
+fn viaq() -> Result<Int32, High> {
+    let value = low()?;
+    Ok(value)
+}
+
+fn main() {
+    match viaq() {
+        Ok(value) => println(value),
+        Err(error) => match error {
+            High::Other => println("other"),
+        }
+    }
+}

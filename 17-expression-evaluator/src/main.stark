@@ -1,0 +1,192 @@
+// 17 — A complete little language
+//
+// Lexer, recursive-descent parser, arena AST, and evaluator, in about 1,300
+// lines of Core v1. This is the sample to read if you want to see whether
+// STARK is a language you could build something in, rather than a list of
+// features.
+//
+// What it exercises, all at once:
+//   * an ARENA-based AST — `Box` builds a tree fine but cannot be walked by
+//     reference, so nodes live in one `Vec` and children are indices;
+//   * `Result` + `?` threaded through every fallible layer;
+//   * exhaustive `match` as the dispatch mechanism for tokens, operators,
+//     and AST nodes;
+//   * modules with a public surface and private helpers;
+//   * guarded arithmetic, because overflow traps rather than wrapping.
+
+pub mod token;
+pub mod lexer;
+pub mod ast;
+pub mod parser;
+pub mod eval;
+
+fn main() {
+    let mut env: HashMap<String, Int64> = HashMap::new();
+    env.insert(String::from("x"), 10i64);
+    env.insert(String::from("y"), 3i64);
+    env.insert(String::from("width"), 1920i64);
+    env.insert(String::from("height"), 1080i64);
+
+    println("== precedence and associativity ==");
+    show("1 + 2 * 3", &env);
+    show("(1 + 2) * 3", &env);
+    show("10 - 4 - 3", &env);
+    show("2 ^ 3 ^ 2", &env);
+    show("-3 ^ 2", &env);
+    show("100 / 7", &env);
+    show("100 % 7", &env);
+
+    println("== variables ==");
+    show("x * y", &env);
+    show("width / height", &env);
+    show("(width * height) / 1000", &env);
+    show("-x + y * -y", &env);
+
+    println("== calls ==");
+    show("abs(-42)", &env);
+    show("sign(-7) + sign(0) + sign(9)", &env);
+    show("sqrt(144)", &env);
+    show("sqrt(145)", &env);
+    show("min(x, y)", &env);
+    show("max(x, y) * 2", &env);
+    show("gcd(1071, 462)", &env);
+    show("max(min(x, y), gcd(84, 36))", &env);
+
+    println("== deep nesting, to show the tree is walked not flattened ==");
+    show("((((1 + 2) * (3 + 4)) - ((5 + 6) * 7)) + 8) * 9", &env);
+
+    println("== errors are values, at every layer ==");
+    show("1 + ", &env);
+    show("(1 + 2", &env);
+    show("1 + @", &env);
+    show("2 * unknown_name", &env);
+    show("nope(1)", &env);
+    show("abs(1, 2)", &env);
+    show("1 / 0", &env);
+    show("5 % 0", &env);
+    show("2 ^ -1", &env);
+    show("9223372036854775807 + 1", &env);
+    show("9223372036854775807 * 2", &env);
+    show("99999999999999999999", &env);
+    show("1 2", &env);
+
+    println("== a whole run, reported as a count ==");
+    let mut inputs: Vec<String> = Vec::new();
+    inputs.push(String::from("1 + 1"));
+    inputs.push(String::from("x * y + 1"));
+    inputs.push(String::from("broken ("));
+    inputs.push(String::from("gcd(48, 18)"));
+    inputs.push(String::from("1 / 0"));
+    let mut succeeded = 0;
+    let mut failed = 0;
+    for source in &inputs {
+        match run(source.as_str(), &env) {
+            Ok(_value) => {
+                succeeded = succeeded + 1;
+            }
+            Err(_message) => {
+                failed = failed + 1;
+            }
+        }
+    }
+    println(succeeded);
+    println(failed);
+}
+
+// One end-to-end pass: text -> tokens -> tree -> value. Each stage has its own
+// error type, so this is also where they are unified into one report.
+fn run(source: &str, env: &HashMap<String, Int64>) -> Result<Int64, String> {
+    let tokens: Vec<token::Token>;
+    match lexer::tokenize(source) {
+        Ok(produced) => {
+            tokens = produced;
+        }
+        Err(error) => {
+            let mut message = String::from("lex error: ");
+            message.push_str(error.message.as_str());
+            return Err(message);
+        }
+    }
+
+    let tree: parser::Parsed;
+    match parser::parse(tokens) {
+        Ok(parsed) => {
+            tree = parsed;
+        }
+        Err(error) => {
+            let mut message = String::from("parse error: ");
+            message.push_str(error.message.as_str());
+            return Err(message);
+        }
+    }
+
+    match eval::eval(&tree.arena, tree.root, env) {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            let mut message = String::from("eval error: ");
+            message.push_str(eval::describe(&error).as_str());
+            Err(message)
+        }
+    }
+}
+
+// The same pass, but printing the parsed shape alongside the answer so the
+// precedence decisions are visible.
+fn show(source: &str, env: &HashMap<String, Int64>) {
+    let mut line = String::from(source);
+    line.push_str("  ->  ");
+
+    let tokens: Vec<token::Token>;
+    match lexer::tokenize(source) {
+        Ok(produced) => {
+            tokens = produced;
+        }
+        Err(error) => {
+            line.push_str("lex error: ");
+            line.push_str(error.message.as_str());
+            println(line.as_str());
+            return;
+        }
+    }
+
+    let mut tree: parser::Parsed;
+    match parser::parse(tokens) {
+        Ok(parsed) => {
+            tree = parsed;
+        }
+        Err(error) => {
+            line.push_str("parse error: ");
+            line.push_str(error.message.as_str());
+            println(line.as_str());
+            return;
+        }
+    }
+
+    line.push_str(ast::render(&tree.arena, tree.root).as_str());
+    line.push_str("  =  ");
+
+    match eval::eval(&tree.arena, tree.root, env) {
+        Ok(value) => {
+            line.push_str(ast::int64_to_string(value).as_str());
+        }
+        Err(error) => {
+            line.push_str("eval error: ");
+            line.push_str(eval::describe(&error).as_str());
+        }
+    }
+
+    line.push_str("   [nodes ");
+    line.push_str(ast::int64_to_string(ast::node_count(&tree.arena, tree.root) as Int64).as_str());
+    line.push_str(", depth ");
+    line.push_str(ast::int64_to_string(ast::depth(&tree.arena, tree.root) as Int64).as_str());
+
+    // A THIRD walk over the same tree — constant folding, which appends new
+    // nodes to the arena and returns a new root. This is what `Box` children
+    // could not support.
+    let root = tree.root;
+    let folded_root = ast::fold_constants(&mut tree.arena, root);
+    line.push_str(", folded ");
+    line.push_str(ast::render(&tree.arena, folded_root).as_str());
+    line.push(']');
+    println(line.as_str());
+}

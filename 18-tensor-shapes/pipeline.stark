@@ -1,0 +1,92 @@
+// 18 — Compile-time tensor shapes (the `tensor` v0.1 EXTENSION)
+//
+// This is not Core v1. It is an optional extension, enabled per-invocation:
+//
+//     starkc check --extension tensor pipeline.stark
+//
+// The point of the extension is that a tensor's DTYPE and SHAPE are part of
+// its type, so a shape mismatch is a compile error rather than a stack trace
+// four hours into a training run. Dimensions can be symbolic (`N: Dim`), and
+// the checker reasons about them polynomially — `permute`, `reshape`, and
+// `matmul` all propagate shapes exactly.
+//
+// The extension has no interpreter: `starkc run` does not accept
+// `--extension`, so these programs are CHECKED, not executed. That is the
+// whole demonstration — every error below is found without running anything.
+//
+// The companion files in `errors/` each contain one deliberate mistake. Check
+// them the same way to see the diagnostic:
+//
+//     for f in errors/*.stark; do starkc check --extension tensor "$f"; done
+
+// A `model` declaration names an ONNX artifact's signature. `starkc import`
+// generates these from a real `.onnx` file, and `starkc verify` proves a given
+// artifact still matches the declaration.
+model Resnet50V17<N: Dim> {
+    input data: Tensor<Float32, [N, 3, 224, 224]>;
+    output resnetv17_dense0_fwd: Tensor<Float32, [N, 1000]>;
+}
+
+// A second model, so the samples can show a mismatch between two of them.
+model MobileNetV2<N: Dim> {
+    input input: Tensor<Float32, [N, 3, 224, 224]>;
+    output output: Tensor<Float32, [N, 1000]>;
+}
+
+// Batch dimension `N` stays symbolic all the way through. The checker proves
+// the permutation produces exactly the layout the model's input demands.
+fn preprocess<N: Dim>(
+    pixels: Tensor<UInt8, [N, 224, 224, 3]>,
+) -> Tensor<Float32, [N, 3, 224, 224]> {
+    let channels_first = pixels.permute::<[0, 3, 1, 2]>();
+    channels_first.cast::<Float32>()
+}
+
+fn classify<N: Dim>(
+    model: Resnet50V17,
+    pixels: Tensor<UInt8, [N, 224, 224, 3]>,
+) -> Tensor<Float32, [N, 1000]> {
+    let input = preprocess(pixels);
+    model.predict(&input)
+}
+
+// Two models over the same preprocessed batch.
+fn compare<N: Dim>(
+    resnet: Resnet50V17,
+    mobilenet: MobileNetV2,
+    pixels: Tensor<UInt8, [N, 224, 224, 3]>,
+) -> Tensor<Float32, [N, 1000]> {
+    let input = preprocess(pixels);
+    let a = resnet.predict(&input);
+    let b = mobilenet.predict(&input);
+    a.add(&b)
+}
+
+// Reshape is checked by element count, symbolically: `[N, 3, 224, 224]` and
+// `[N, 150528]` agree because 3*224*224 = 150528.
+fn flatten<N: Dim>(
+    batch: Tensor<Float32, [N, 3, 224, 224]>,
+) -> Tensor<Float32, [N, 150528]> {
+    batch.reshape::<[N, 150528]>()
+}
+
+// Matrix multiplication propagates the inner-dimension rule.
+fn project<B: Dim>(
+    features: Tensor<Float32, [B, 1000]>,
+    weights: Tensor<Float32, [1000, 16]>,
+) -> Tensor<Float32, [B, 16]> {
+    features.matmul(&weights)
+}
+
+// Reductions drop the axis they reduce over.
+fn pool<N: Dim>(
+    logits: Tensor<Float32, [N, 1000]>,
+) -> Tensor<Float32, [N]> {
+    logits.mean_axis::<1>()
+}
+
+fn top_class<N: Dim>(
+    logits: Tensor<Float32, [N, 1000]>,
+) -> Tensor<Int64, [N]> {
+    logits.argmax::<1>()
+}

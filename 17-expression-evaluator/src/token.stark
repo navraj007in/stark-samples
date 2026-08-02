@@ -1,0 +1,58 @@
+// The token vocabulary.
+//
+// An enum with payloads is the natural shape: a token either carries a value
+// (a number, a name) or it does not, and `match` over it is exhaustive.
+
+pub enum Token {
+    Number(Int64),
+    Name(String),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Caret,
+    LParen,
+    RParen,
+    Comma,
+    Assign,
+    End,
+}
+
+pub fn describe(token: &Token) -> String {
+    match *token {
+        Token::Number(_value) => String::from("number"),
+        Token::Name(_name) => String::from("name"),
+        Token::Plus => String::from("'+'"),
+        Token::Minus => String::from("'-'"),
+        Token::Star => String::from("'*'"),
+        Token::Slash => String::from("'/'"),
+        Token::Percent => String::from("'%'"),
+        Token::Caret => String::from("'^'"),
+        Token::LParen => String::from("'('"),
+        Token::RParen => String::from("')'"),
+        Token::Comma => String::from("','"),
+        Token::Assign => String::from("'='"),
+        Token::End => String::from("end of input"),
+    }
+}
+
+// Cloning is explicit: the parser holds the token vector and hands copies to
+// the AST rather than moving out of it.
+pub fn clone_token(token: &Token) -> Token {
+    match *token {
+        Token::Number(value) => Token::Number(value),
+        Token::Name(name) => Token::Name(name.clone()),
+        Token::Plus => Token::Plus,
+        Token::Minus => Token::Minus,
+        Token::Star => Token::Star,
+        Token::Slash => Token::Slash,
+        Token::Percent => Token::Percent,
+        Token::Caret => Token::Caret,
+        Token::LParen => Token::LParen,
+        Token::RParen => Token::RParen,
+        Token::Comma => Token::Comma,
+        Token::Assign => Token::Assign,
+        Token::End => Token::End,
+    }
+}

@@ -1,0 +1,278 @@
+// 10 — Error handling
+//
+// STARK has no exceptions. Recoverable failure is a value: `Option<T>` for
+// "there might be nothing", `Result<T, E>` for "this might fail, and here is
+// why". Unrecoverable failure is `panic`, which aborts — destructors do NOT
+// run on a panic or a trap.
+//
+// `?` propagates early: on `Err`/`None` it returns from the enclosing function
+// immediately, otherwise it unwraps.
+
+// -- a domain error type ----------------------------------------------------
+
+enum ConfigError {
+    Missing(String),
+    NotANumber(String),
+    OutOfRange(Int32),
+}
+
+// Giving the error `Display` is what lets `println` take it directly.
+impl Display for ConfigError {
+    fn fmt(&self) -> String {
+        match *self {
+            ConfigError::Missing(key) => {
+                let mut out = String::from("missing key: ");
+                out.push_str(key.as_str());
+                out
+            }
+            ConfigError::NotANumber(value) => {
+                let mut out = String::from("not a number: ");
+                out.push_str(value.as_str());
+                out
+            }
+            ConfigError::OutOfRange(value) => {
+                let mut out = String::from("out of range: ");
+                out.push_str(int_to_string(value).as_str());
+                out
+            }
+        }
+    }
+}
+
+// `Error` marks it as a domain error and gives it a message.
+impl Error for ConfigError {
+    fn message(&self) -> String {
+        self.fmt()
+    }
+}
+
+// -- the failing operations -------------------------------------------------
+
+// `Option` where absence is ordinary and needs no explanation.
+fn lookup(settings: &HashMap<String, String>, key: &str) -> Option<String> {
+    match settings.get(&String::from(key)) {
+        Some(value) => Some(value.clone()),
+        None => None,
+    }
+}
+
+// `Result` where the caller needs to know WHY.
+fn parse_int(text: &str) -> Result<Int32, ConfigError> {
+    let bytes = text.bytes();
+    let n = bytes.len();
+    if n == 0u64 {
+        return Err(ConfigError::NotANumber(String::from(text)));
+    }
+    let mut value = 0;
+    let mut i = 0u64;
+    while i < n {
+        let byte = bytes[i];
+        if byte < 48u8 {
+            return Err(ConfigError::NotANumber(String::from(text)));
+        }
+        if byte > 57u8 {
+            return Err(ConfigError::NotANumber(String::from(text)));
+        }
+        value = value * 10 + (byte - 48u8) as Int32;
+        i = i + 1u64;
+    }
+    Ok(value)
+}
+
+fn check_port(port: Int32) -> Result<Int32, ConfigError> {
+    if port < 1 {
+        return Err(ConfigError::OutOfRange(port));
+    }
+    if port > 65535 {
+        return Err(ConfigError::OutOfRange(port));
+    }
+    Ok(port)
+}
+
+// `?` chains them. Each `?` returns early on `Err`; the happy path reads as a
+// straight line. Every error here is already a `ConfigError`, which is the
+// case `?` handles correctly today — see the NOTE at the end of this file.
+fn read_port(settings: &HashMap<String, String>) -> Result<Int32, ConfigError> {
+    // `return` is a STATEMENT in Core v1, not an expression, so it cannot be
+    // an arm's value. The idiom is a deferred `let` plus Unit-valued arms —
+    // definite-assignment analysis proves `raw` is initialised on every path
+    // that reaches its use.
+    let raw: String;
+    match lookup(settings, "port") {
+        Some(value) => {
+            raw = value;
+        }
+        None => {
+            return Err(ConfigError::Missing(String::from("port")));
+        }
+    }
+    let parsed = parse_int(raw.as_str())?;
+    let port = check_port(parsed)?;
+    Ok(port)
+}
+
+// `?` on `Option` propagates `None` the same way.
+fn initial(settings: &HashMap<String, String>, key: &str) -> Option<Char> {
+    let value = lookup(settings, key)?;
+    let mut first: Option<Char> = None;
+    for ch in value.chars() {
+        first = Some(ch);
+        break;
+    }
+    first
+}
+
+// Converting between error types EXPLICITLY, which is what this compiler
+// requires you to do (see the NOTE).
+enum StartupError {
+    Config(ConfigError),
+    NoWorkers,
+}
+
+impl From<ConfigError> for StartupError {
+    fn from(inner: ConfigError) -> StartupError {
+        StartupError::Config(inner)
+    }
+}
+
+impl Display for StartupError {
+    fn fmt(&self) -> String {
+        match *self {
+            StartupError::Config(inner) => {
+                let mut out = String::from("config: ");
+                out.push_str(inner.fmt().as_str());
+                out
+            }
+            StartupError::NoWorkers => String::from("no workers configured"),
+        }
+    }
+}
+
+fn start(settings: &HashMap<String, String>) -> Result<Int32, StartupError> {
+    // The explicit conversion. `read_port(settings)?` would compile but is
+    // NOT safe on this compiler — see the NOTE.
+    let port: Int32;
+    match read_port(settings) {
+        Ok(value) => {
+            port = value;
+        }
+        Err(inner) => {
+            return Err(StartupError::from(inner));
+        }
+    }
+    match lookup(settings, "workers") {
+        Some(_value) => Ok(port),
+        None => Err(StartupError::NoWorkers),
+    }
+}
+
+fn main() {
+    let mut settings: HashMap<String, String> = HashMap::new();
+    settings.insert(String::from("port"), String::from("8080"));
+    settings.insert(String::from("workers"), String::from("4"));
+
+    println("-- the happy path --");
+    match read_port(&settings) {
+        Ok(port) => println(port),
+        Err(error) => println(error),
+    }
+
+    println("-- each failure mode, reported as a value --");
+    let mut missing: HashMap<String, String> = HashMap::new();
+    report(read_port(&missing));
+
+    missing.insert(String::from("port"), String::from("http"));
+    report(read_port(&missing));
+
+    missing.insert(String::from("port"), String::from("99999"));
+    report(read_port(&missing));
+
+    println("-- Option, and `?` on Option --");
+    match initial(&settings, "workers") {
+        Some(ch) => println(ch),
+        None => println("no value"),
+    }
+    match initial(&settings, "absent") {
+        Some(ch) => println(ch),
+        None => println("no value"),
+    }
+
+    println("-- combinators that do exist --");
+    let ok: Result<Int32, ConfigError> = Ok(5);
+    let bad: Result<Int32, ConfigError> = Err(ConfigError::OutOfRange(-1));
+    println(ok.is_err());
+    println(bad.is_err());
+    println(ok.unwrap_or(0));
+    println(bad.unwrap_or(0));
+
+    let some: Option<Int32> = Some(3);
+    let none: Option<Int32> = None;
+    println(some.is_none());
+    println(none.unwrap_or(-1));
+
+    println("-- layering one error type over another --");
+    match start(&settings) {
+        Ok(port) => println(port),
+        Err(error) => println(error),
+    }
+    let mut incomplete: HashMap<String, String> = HashMap::new();
+    incomplete.insert(String::from("port"), String::from("80"));
+    match start(&incomplete) {
+        Ok(port) => println(port),
+        Err(error) => println(error),
+    }
+
+    println("-- panic is the other kind of failure --");
+    // `panic(msg)` has type `!` and ABORTS the process: destructors do not
+    // run, and there is nothing to catch. It is for broken invariants, not for
+    // expected failure. Uncomment to see it:
+    // panic("unreachable state reached");
+    println("done");
+}
+
+fn report(result: Result<Int32, ConfigError>) {
+    match result {
+        Ok(port) => println(port),
+        Err(error) => println(error),
+    }
+}
+
+fn int_to_string(value: Int32) -> String {
+    if value == 0 {
+        return String::from("0");
+    }
+    let mut digits: Vec<Char> = Vec::new();
+    let mut n = value;
+    let negative = n < 0;
+    if negative {
+        n = -n;
+    }
+    while n > 0 {
+        let digit = n % 10;
+        digits.push(Char::from_u32((48 + digit) as UInt32).unwrap());
+        n = n / 10;
+    }
+    let mut out = String::new();
+    if negative {
+        out.push('-');
+    }
+    let mut i = digits.len();
+    while i > 0u64 {
+        i = i - 1u64;
+        out.push(digits[i]);
+    }
+    out
+}
+
+// NOTE (compiler defect — this one is a soundness hole, so it matters).
+//
+// `?` does NOT convert the error type. In a function returning
+// `Result<T, High>`, an expression `low()?` whose error type is `Low` is
+// ACCEPTED even when no `impl From<Low> for High` exists, and the `Low` value
+// is propagated while being typed as `High`. Matching on the result then hits
+// "runtime error: non-exhaustive match reached", because the value's variant
+// tag belongs to a different enum.
+//
+// Until that is fixed: use `?` only where the error types are ALREADY equal,
+// and convert across error types with an explicit `match` plus `From::from`,
+// as `start` does above.

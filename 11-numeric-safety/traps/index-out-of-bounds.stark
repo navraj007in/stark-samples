@@ -1,0 +1,9 @@
+// Indexing past the end traps. `get` is the non-trapping alternative.
+fn main() {
+    let mut values: Vec<Int32> = Vec::new();
+    values.push(1);
+    values.push(2);
+    println("about to read index 5 of a 2-element vector");
+    println(values[5u64]);
+    println("this line is never reached");
+}

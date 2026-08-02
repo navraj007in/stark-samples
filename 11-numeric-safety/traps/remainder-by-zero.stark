@@ -1,0 +1,8 @@
+// `%` by zero traps for the same reason `/` does.
+fn main() {
+    let value = 7;
+    let modulus = 0;
+    println("about to take a remainder by zero");
+    println(value % modulus);
+    println("this line is never reached");
+}

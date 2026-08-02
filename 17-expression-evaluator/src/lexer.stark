@@ -1,0 +1,147 @@
+// The lexer: bytes in, tokens out.
+//
+// Input is scanned as UTF-8 bytes rather than `Char`s, because Core v1 has no
+// `Char`-to-integer cast and the language being lexed is ASCII.
+
+use super::token::Token;
+
+pub struct LexError { pub message: String, pub offset: UInt64 }
+
+pub fn tokenize(source: &str) -> Result<Vec<Token>, LexError> {
+    let bytes = source.bytes();
+    let n = bytes.len();
+    let mut tokens: Vec<Token> = Vec::new();
+    let mut i = 0u64;
+
+    while i < n {
+        let byte = bytes[i];
+
+        if is_space(byte) {
+            i = i + 1u64;
+            continue;
+        }
+
+        if is_digit(byte) {
+            let mut value = 0i64;
+            while i < n {
+                let digit = bytes[i];
+                if !is_digit(digit) {
+                    break;
+                }
+                // Guard before multiplying: overflow TRAPS, it does not wrap,
+                // so an over-long literal must be rejected as a lex error
+                // rather than allowed to abort the process.
+                if value > 922337203685477580i64 {
+                    return Err(
+                        LexError {
+                            message: String::from("integer literal is too large"),
+                            offset: i,
+                        },
+                    );
+                }
+                value = value * 10i64 + (digit - 48u8) as Int64;
+                i = i + 1u64;
+            }
+            tokens.push(Token::Number(value));
+            continue;
+        }
+
+        if is_name_start(byte) {
+            let mut name = String::new();
+            while i < n {
+                let ch = bytes[i];
+                if !is_name_continue(ch) {
+                    break;
+                }
+                match Char::from_u32(ch as UInt32) {
+                    Some(character) => {
+                        name.push(character);
+                    }
+                    None => {}
+                }
+                i = i + 1u64;
+            }
+            tokens.push(Token::Name(name));
+            continue;
+        }
+
+        let single = single_char_token(byte);
+        match single {
+            Some(token) => {
+                tokens.push(token);
+                i = i + 1u64;
+            }
+            None => {
+                let mut message = String::from("unexpected character: ");
+                match Char::from_u32(byte as UInt32) {
+                    Some(character) => {
+                        message.push(character);
+                    }
+                    None => {
+                        message.push('?');
+                    }
+                }
+                return Err(LexError { message: message, offset: i });
+            }
+        }
+    }
+
+    tokens.push(Token::End);
+    Ok(tokens)
+}
+
+fn single_char_token(byte: UInt8) -> Option<Token> {
+    if byte == 43u8 {
+        return Some(Token::Plus);
+    }
+    if byte == 45u8 {
+        return Some(Token::Minus);
+    }
+    if byte == 42u8 {
+        return Some(Token::Star);
+    }
+    if byte == 47u8 {
+        return Some(Token::Slash);
+    }
+    if byte == 37u8 {
+        return Some(Token::Percent);
+    }
+    if byte == 94u8 {
+        return Some(Token::Caret);
+    }
+    if byte == 40u8 {
+        return Some(Token::LParen);
+    }
+    if byte == 41u8 {
+        return Some(Token::RParen);
+    }
+    if byte == 44u8 {
+        return Some(Token::Comma);
+    }
+    if byte == 61u8 {
+        return Some(Token::Assign);
+    }
+    None
+}
+
+fn is_space(byte: UInt8) -> Bool {
+    byte == 32u8 || byte == 9u8 || byte == 10u8 || byte == 13u8
+}
+
+fn is_digit(byte: UInt8) -> Bool {
+    byte >= 48u8 && byte <= 57u8
+}
+
+fn is_name_start(byte: UInt8) -> Bool {
+    if byte >= 97u8 && byte <= 122u8 {
+        return true;
+    }
+    if byte >= 65u8 && byte <= 90u8 {
+        return true;
+    }
+    byte == 95u8
+}
+
+fn is_name_continue(byte: UInt8) -> Bool {
+    is_name_start(byte) || is_digit(byte)
+}

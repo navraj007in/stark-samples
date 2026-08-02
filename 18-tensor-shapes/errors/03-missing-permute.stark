@@ -1,0 +1,13 @@
+// Channels-last input passed to a channels-first model. The dimensions are
+// all present and all the right sizes — they are simply in the wrong order.
+model Resnet50V17<N: Dim> {
+    input data: Tensor<Float32, [N, 3, 224, 224]>;
+    output resnetv17_dense0_fwd: Tensor<Float32, [N, 1000]>;
+}
+
+fn classify<N: Dim>(
+    model: Resnet50V17,
+    channels_last: Tensor<Float32, [N, 224, 224, 3]>,
+) {
+    model.predict(&channels_last);
+}

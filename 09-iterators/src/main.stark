@@ -1,0 +1,247 @@
+// 09 — Iteration
+//
+// `for` is the iteration construct. Every iterable in Core v1 is something the
+// `for` loop can drive: ranges, `&Vec<T>`, `Vec::iter`, `String::chars`,
+// `str::split`, `HashMap::keys`/`values`, `HashSet::iter`, and any type you
+// implement `Iterator` for yourself.
+//
+// IMPORTANT: the iterator ADAPTORS (`map`, `filter`, `fold`, `collect`,
+// `count`, `any`, `all`, ...) are NOT supported by this compiler. They type
+// check but have no lowering, so they are refused with E0105 and the advice
+// "use a 'for' loop over the iterator instead". Core v1 also has no closures,
+// so there would be nothing idiomatic to pass them. Every "adaptor" below is
+// therefore written as an explicit loop — which is exactly what the language
+// intends today.
+
+// -- implementing Iterator yourself -----------------------------------------
+
+// A Fibonacci generator. Implementing `Iterator` is what makes a type usable
+// as the subject of a `for` loop.
+struct Fib { current: UInt64, next: UInt64, remaining: UInt32 }
+
+impl Iterator for Fib {
+    type Item = UInt64;
+    fn next(&mut self) -> Option<UInt64> {
+        if self.remaining == 0u32 {
+            return None;
+        }
+        self.remaining = self.remaining - 1u32;
+        let value = self.current;
+        let following = self.current + self.next;
+        self.current = self.next;
+        self.next = following;
+        Some(value)
+    }
+}
+
+fn fib(count: UInt32) -> Fib {
+    Fib { current: 0u64, next: 1u64, remaining: count }
+}
+
+// A second one, to show that the pattern generalises: every third element of a
+// slice, yielded by value.
+struct Stride { values: Vec<Int32>, index: UInt64, step: UInt64 }
+
+impl Iterator for Stride {
+    type Item = Int32;
+    fn next(&mut self) -> Option<Int32> {
+        let length = self.values.len();
+        if self.index >= length {
+            return None;
+        }
+        let value = self.values[self.index];
+        self.index = self.index + self.step;
+        Some(value)
+    }
+}
+
+fn main() {
+    println("-- ranges --");
+    let mut range_total = 0;
+    for i in 0..5 {
+        range_total = range_total + i;
+    }
+    println(range_total);
+
+    let mut inclusive_total = 0;
+    for i in 1..=5 {
+        inclusive_total = inclusive_total + i;
+    }
+    println(inclusive_total);
+
+    println("-- a Vec borrow, and Vec::iter, are the same iteration --");
+    let mut values: Vec<Int32> = Vec::new();
+    values.push(3);
+    values.push(1);
+    values.push(4);
+    values.push(1);
+    values.push(5);
+
+    let mut by_borrow = 0;
+    for value in &values {
+        by_borrow = by_borrow + *value;
+    }
+    println(by_borrow);
+
+    let mut by_iter = 0;
+    for value in values.iter() {
+        by_iter = by_iter + *value;
+    }
+    println(by_iter);
+
+    println("-- 'map' written as a loop --");
+    let mut doubled: Vec<Int32> = Vec::new();
+    for value in &values {
+        doubled.push(*value * 2);
+    }
+    println(doubled[0]);
+    println(doubled[4]);
+
+    println("-- 'filter' written as a loop --");
+    let mut odds: Vec<Int32> = Vec::new();
+    for value in &values {
+        if *value % 2 != 0 {
+            odds.push(*value);
+        }
+    }
+    println(odds.len());
+
+    println("-- 'fold' written as a loop --");
+    let mut product = 1;
+    for value in &values {
+        product = product * *value;
+    }
+    println(product);
+
+    println("-- 'any' / 'all' / 'find', written as loops with early exit --");
+    println(any_greater_than(&values, 4));
+    println(all_positive(&values));
+    match first_index_of(&values, 4) {
+        Some(index) => println(index),
+        None => println("absent"),
+    }
+
+    println("-- strings --");
+    let mut vowels = 0;
+    for ch in "iteration".chars() {
+        if is_vowel(ch) {
+            vowels = vowels + 1;
+        }
+    }
+    println(vowels);
+
+    let mut longest = 0u64;
+    for word in "the quick brown fox".split(" ") {
+        if word.len() > longest {
+            longest = word.len();
+        }
+    }
+    println(longest);
+
+    println("-- maps and sets --");
+    let mut scores: HashMap<String, Int32> = HashMap::new();
+    scores.insert(String::from("ada"), 90);
+    scores.insert(String::from("grace"), 95);
+    scores.insert(String::from("alan"), 88);
+
+    let mut best = 0;
+    for score in scores.values() {
+        if *score > best {
+            best = *score;
+        }
+    }
+    println(best);
+
+    let mut key_count = 0;
+    for _name in scores.keys() {
+        key_count = key_count + 1;
+    }
+    println(key_count);
+
+    let mut unique: HashSet<Int32> = HashSet::new();
+    for value in &values {
+        unique.insert(*value);
+    }
+    let mut unique_total = 0;
+    for value in unique.iter() {
+        unique_total = unique_total + *value;
+    }
+    println(unique.len());
+    println(unique_total);
+
+    println("-- a type implementing Iterator drives `for` directly --");
+    let mut fib_total = 0u64;
+    for value in fib(10u32) {
+        fib_total = fib_total + value;
+    }
+    println(fib_total);
+
+    let mut fib_list: Vec<UInt64> = Vec::new();
+    for value in fib(8u32) {
+        fib_list.push(value);
+    }
+    println(fib_list[7]);
+
+    let mut strided: Vec<Int32> = Vec::new();
+    let mut source: Vec<Int32> = Vec::new();
+    for i in 0..10 {
+        source.push(i);
+    }
+    let stride = Stride { values: source, index: 0u64, step: 3u64 };
+    for value in stride {
+        strided.push(value);
+    }
+    println(strided.len());
+    println(strided[3]);
+
+    println("-- nested iteration --");
+    let mut pairs = 0;
+    for a in 1..4 {
+        for b in 1..4 {
+            if a != b {
+                pairs = pairs + 1;
+            }
+        }
+    }
+    println(pairs);
+}
+
+fn any_greater_than(values: &Vec<Int32>, bound: Int32) -> Bool {
+    for value in values {
+        if *value > bound {
+            return true;
+        }
+    }
+    false
+}
+
+fn all_positive(values: &Vec<Int32>) -> Bool {
+    for value in values {
+        if *value <= 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn first_index_of(values: &Vec<Int32>, wanted: Int32) -> Option<UInt64> {
+    let mut index = 0u64;
+    for value in values {
+        if *value == wanted {
+            return Some(index);
+        }
+        index = index + 1u64;
+    }
+    None
+}
+
+fn is_vowel(ch: Char) -> Bool {
+    match ch {
+        'a' => true,
+        'e' => true,
+        'i' => true,
+        'o' => true,
+        'u' => true,
+        _ => false,
+    }
+}

@@ -1,0 +1,12 @@
+// `panic` aborts. Destructors do NOT run: the guard below never prints.
+struct Guard { label: String }
+impl Drop for Guard {
+    fn drop(&mut self) {
+        println("this destructor never runs");
+    }
+}
+fn main() {
+    let _guard = Guard { label: String::from("g") };
+    println("about to panic");
+    panic("invariant violated");
+}

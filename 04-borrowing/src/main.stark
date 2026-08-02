@@ -1,0 +1,131 @@
+// 04 — Borrowing and references
+//
+// One `&mut` XOR many `&`, enforced at compile time with no runtime cost.
+//
+// Core v1 has NO lifetime annotations. Three rules replace them:
+//   1. struct/enum declarations cannot write reference field types;
+//   2. a returned reference must derive from a reference parameter, and takes
+//      the *shortest* input lifetime;
+//   3. a borrow bound with `let` is lexically scoped to the end of its block,
+//      while a temporary borrow ends with its statement.
+
+struct Account { owner: String, balance: Int64 }
+
+// A shared borrow: read-only, and any number may coexist.
+fn describe(account: &Account) -> Int64 {
+    account.balance
+}
+
+// An exclusive borrow: mutation, and it excludes every other borrow.
+fn deposit(account: &mut Account, amount: Int64) {
+    account.balance = account.balance + amount;
+}
+
+// Rule 2: the returned reference derives from the parameter, so no annotation
+// is needed to say how long it lives.
+fn owner_of(account: &Account) -> &String {
+    &account.owner
+}
+
+// With two reference parameters the result takes the shorter of the two.
+fn richer(left: &Account, right: &Account) -> &Account {
+    if left.balance >= right.balance {
+        left
+    } else {
+        right
+    }
+}
+
+// Methods auto-borrow their receiver, and auto-dereference repeatedly, so
+// `account.summary()` works on `Account`, `&Account`, and `&&Account` alike.
+impl Account {
+    fn summary(&self) -> Int64 {
+        self.balance
+    }
+    fn credit(&mut self, amount: Int64) {
+        self.balance = self.balance + amount;
+    }
+}
+
+// A `Vec` borrow is directly iterable (`for x in &v`), but a slice is indexed.
+fn sum(values: &[Int32]) -> Int32 {
+    let n = values.len();
+    let mut total = 0;
+    let mut i = 0u64;
+    while i < n {
+        total = total + values[i];
+        i = i + 1u64;
+    }
+    total
+}
+
+fn main() {
+    let mut account = Account { owner: String::from("ada"), balance: 100i64 };
+
+    println("-- many shared borrows at once --");
+    {
+        let first = &account;
+        let second = &account;
+        println(describe(first) + describe(second));
+        println(owner_of(first).as_str());
+    }
+
+    println("-- one exclusive borrow, and nothing else --");
+    {
+        let exclusive = &mut account;
+        exclusive.balance = exclusive.balance + 50i64;
+        // let observer = &account;    // E0101: cannot borrow while already borrowed
+        println(exclusive.balance);
+    }
+
+    println("-- function borrows --");
+    deposit(&mut account, 25i64);
+    println(describe(&account));
+
+    println("-- method calls auto-borrow the receiver --");
+    account.credit(10i64);
+    println(account.summary());
+
+    println("-- returning the shorter of two borrows --");
+    let other = Account { owner: String::from("grace"), balance: 500i64 };
+    println(owner_of(richer(&account, &other)).as_str());
+
+    println("-- slices are borrows of contiguous storage --");
+    let numbers: [Int32; 6] = [3, 1, 4, 1, 5, 9];
+    println(sum(&numbers[0..6]));
+    println(sum(&numbers[2..5]));
+
+    let mut grown: Vec<Int32> = Vec::new();
+    grown.push(10);
+    grown.push(20);
+    grown.push(30);
+    println(sum(grown.as_slice()));
+
+    println("-- mutating through a borrowed slice --");
+    let mut buffer: [Int32; 4] = [0, 0, 0, 0];
+    fill(&mut buffer[0..4], 7);
+    println(sum(&buffer[0..4]));
+
+    println("-- a borrow ends at the end of its block, freeing the value again --");
+    {
+        let read_only = &account;
+        println(read_only.balance);
+    }
+    account.credit(1i64);
+    println(account.summary());
+}
+
+// The call sits directly in the loop condition, which is where you would
+// naturally write it: the borrow `len()` takes of the receiver ends with the
+// condition, so the body is free to mutate through the same reference.
+//
+// This was refused with E0101 until the compiler defect behind it was fixed
+// (DEV-137, CD-336). The workaround was to hoist the length into a local —
+// which only works when the length does not change.
+fn fill(target: &mut [Int32], value: Int32) {
+    let mut i = 0u64;
+    while i < target.len() {
+        target[i] = value;
+        i = i + 1u64;
+    }
+}

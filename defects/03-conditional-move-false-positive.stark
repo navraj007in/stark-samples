@@ -1,0 +1,21 @@
+// DEFECT 3 (false positive). A move that happens only on a path that RETURNS
+// is treated as having happened on the fall-through path too.
+//
+//   starkc check 03-conditional-move-false-positive.stark
+//     -> E0100 use of moved value 'out'  (x2)
+//
+// Expected: accepted. `out` is only moved on the path that returns, so it is
+// still live afterwards.
+
+fn build(flag: Bool) -> String {
+    let mut out = String::new();
+    if flag {
+        return out;
+    }
+    out.push('a');
+    out
+}
+
+fn main() {
+    println(build(false).as_str());
+}

@@ -1,0 +1,77 @@
+// Whole-file I/O — the companion to this package's `src/main.stark`.
+//
+// `read_file` and `write_file` are COMPILER BUILTINS, not manifest-bound
+// provider calls, because `File` is a Core resource the compiler owns. They
+// return `Result<_, IOError>` and never trap on a missing or unreadable path.
+//
+// Run this one with the single-file driver, because the native backend does
+// not yet lower the `IOError` type:
+//
+//     starkc run file-io.stark
+
+fn main() {
+    let path = "/tmp/stark-sample-15.txt";
+
+    println("-- writing --");
+    match write_file(path, "alpha,1\nbeta,2\ngamma,3\n") {
+        Ok(_unit) => println("wrote the file"),
+        Err(_error) => println("write failed"),
+    }
+
+    println("-- reading it back and parsing it --");
+    match read_file(path) {
+        Ok(contents) => {
+            let mut rows = 0;
+            let mut total = 0;
+            for line in contents.split("\n") {
+                if line.len() == 0u64 {
+                    continue;
+                }
+                rows = rows + 1;
+                let mut column = 0;
+                for field in line.split(",") {
+                    if column == 1 {
+                        total = total + parse_int(field);
+                    }
+                    column = column + 1;
+                }
+            }
+            println(rows);
+            println(total);
+        }
+        Err(_error) => println("read failed"),
+    }
+
+    println("-- a missing path is an Err, not a trap --");
+    match read_file("/tmp/definitely-not-here-stark-sample") {
+        Ok(_contents) => println("unexpectedly found"),
+        Err(_error) => println("reported as Err"),
+    }
+
+    println("-- and so is a path that is not writable --");
+    match write_file("/definitely/not/a/directory/out.txt", "x") {
+        Ok(_unit) => println("unexpectedly wrote"),
+        Err(_error) => println("reported as Err"),
+    }
+
+    println("done");
+}
+
+fn parse_int(text: &str) -> Int32 {
+    let bytes = text.bytes();
+    let n = bytes.len();
+    let mut value = 0;
+    let mut i = 0u64;
+    while i < n {
+        let byte = bytes[i];
+        if byte < 48u8 {
+            return 0;
+        }
+        if byte > 57u8 {
+            return 0;
+        }
+        value = value * 10 + (byte - 48u8) as Int32;
+        i = i + 1u64;
+    }
+    value
+}

@@ -1,0 +1,158 @@
+// 06 — Generics
+//
+// Parametric polymorphism with trait bounds, monomorphised at compile time.
+// There are no trait objects (`dyn`) in Core v1, so every generic call is
+// statically dispatched.
+//
+// Operators on a generic parameter desugar to compiler-known traits:
+//   `==` -> Eq,  `<` `<=` `>` `>=` -> Ord,  `+ - * / %` -> Num.
+// So a function that compares `T` values must write `T: Ord`.
+
+// -- generic functions ------------------------------------------------------
+
+fn largest<T: Ord>(a: T, b: T) -> T {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+fn identical<T: Eq>(a: &T, b: &T) -> Bool {
+    *a == *b
+}
+
+fn total<T: Num>(a: T, b: T, c: T) -> T {
+    a + b + c
+}
+
+// Two independent parameters, and a returned reference derived from one of
+// them (Core v1 needs no lifetime annotation to say which).
+fn first_of<A, B>(pair: &Slot<A, B>) -> &A {
+    &pair.left
+}
+
+// -- generic types ----------------------------------------------------------
+
+struct Slot<A, B> { left: A, right: B }
+
+enum Either<L, R> {
+    Left(L),
+    Right(R),
+}
+
+struct Stack<T> { items: Vec<T> }
+
+// An inherent impl over a generic type. Methods here can call trait methods
+// available through the impl's bounds; see the NOTE at the bottom of the file
+// for the one thing they cannot currently do.
+impl<T> Stack<T> {
+    fn new() -> Stack<T> {
+        Stack { items: Vec::new() }
+    }
+    fn push(&mut self, item: T) {
+        self.items.push(item);
+    }
+    fn pop(&mut self) -> Option<T> {
+        self.items.pop()
+    }
+    fn depth(&self) -> UInt64 {
+        self.items.len()
+    }
+}
+
+// A generic function over the generic type.
+fn drain_count<T>(stack: &mut Stack<T>) -> UInt64 {
+    let mut n = 0u64;
+    loop {
+        match stack.pop() {
+            Some(_item) => {
+                n = n + 1u64;
+            }
+            None => {
+                break;
+            }
+        }
+    }
+    n
+}
+
+// A bound is discharged transitively: this needs `T: Ord` only because it
+// calls `largest`, which does.
+fn largest_of_three<T: Ord>(a: T, b: T, c: T) -> T {
+    largest(largest(a, b), c)
+}
+
+fn unwrap_either(value: Either<Int32, String>) -> String {
+    match value {
+        Either::Left(n) => {
+            let mut out = String::from("int ");
+            out.push(Char::from_u32((48 + n) as UInt32).unwrap());
+            out
+        }
+        Either::Right(text) => text,
+    }
+}
+
+fn main() {
+    println("-- generic functions, one definition per instantiation --");
+    println(largest(3, 9));
+    println(largest('a', 'z'));
+    // `largest(2.5, 1.5)` is REFUSED: E0500, "type 'Float64' does not satisfy
+    // trait bound 'Ord'". Floats keep the `<` OPERATOR (IEEE comparison) but
+    // are deliberately denied the `Ord` and `Eq` TRAITS, because NaN makes
+    // them neither totally ordered nor reflexively equal. Generic code that
+    // must accept floats takes them concretely, or bounds on `Num`.
+    println(largest_of_three(4i64, 11i64, 7i64));
+
+    println(identical(&7, &7));
+    println(identical(&String::from("x"), &String::from("y")));
+
+    println(total(1, 2, 3));
+    println(total(1.5, 2.5, 3.0));
+
+    println("-- generic structs --");
+    let slot = Slot { left: String::from("key"), right: 42 };
+    println(first_of(&slot).as_str());
+    println(slot.right);
+
+    println("-- generic enums --");
+    println(unwrap_either(Either::Left(7)).as_str());
+    println(unwrap_either(Either::Right(String::from("text"))).as_str());
+
+    println("-- a generic container with methods --");
+    let mut stack: Stack<Int32> = Stack::new();
+    stack.push(1);
+    stack.push(2);
+    stack.push(3);
+    println(stack.depth());
+    match stack.pop() {
+        Some(top) => println(top),
+        None => println("empty"),
+    }
+    println(drain_count(&mut stack));
+
+    let mut names: Stack<String> = Stack::new();
+    names.push(String::from("first"));
+    names.push(String::from("second"));
+    println(names.depth());
+
+    println("-- turbofish, for the case inference cannot reach --");
+    println(size_of::<Int32>());
+    println(size_of::<Int64>());
+    println(align_of::<Int64>());
+
+    println("-- Option/Result are generic too --");
+    let maybe: Option<Slot<Int32, Int32>> = Some(Slot { left: 1, right: 2 });
+    match maybe {
+        Some(s) => println(s.left + s.right),
+        None => println(0),
+    }
+}
+
+// NOTE (compiler defect, not a language rule). An OPERATOR inside a method of
+// `impl<T: Ord> Stack<T> { ... }` does not see the impl-level bound: writing
+// `if self.items[0] > self.items[1]` there is refused with E0500 "type 'T'
+// does not satisfy operator trait 'Ord'". Only a FUNCTION-level bound is
+// consulted by the operator-desugaring check. The workaround used above is to
+// put such comparisons in free generic functions like `largest`, which work.

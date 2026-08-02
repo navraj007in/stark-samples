@@ -1,0 +1,6 @@
+// Reducing over axis 1 leaves [N], not [N, 1000].
+fn pool<N: Dim>(
+    logits: Tensor<Float32, [N, 1000]>,
+) -> Tensor<Float32, [N, 1000]> {
+    logits.mean_axis::<1>()
+}

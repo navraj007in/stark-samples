@@ -1,0 +1,261 @@
+// 15 — Host capabilities
+//
+// A STARK package has NO ambient authority. It cannot read the clock, the
+// environment, the argument vector, the random device, or the filesystem
+// unless its `starkpkg.json` DECLARES the capability and BINDS the provider
+// function it wants. Read this package's manifest alongside this file: the
+// `capabilities` array and the `provider_api.functions` table are the whole
+// authority surface, and the compiler refuses any call outside them.
+//
+// The bound functions arrive in scope as ordinary STARK functions returning
+// `Result<T, RawXError>`, where the raw error enum is SYNTHESIZED by the
+// compiler from the provider's declared status vocabulary — the package never
+// writes it, and cannot widen it.
+//
+// Capability-using programs need a native build, because the providers are
+// native code:
+//
+//     stark build
+//     STARK_SAMPLE_NAME=world ./target/stark/debug/capabilities alpha beta
+//
+// `stark run` will NOT work here: the interpreter has no provider layer, so
+// every bound name is undefined under it (E0200). Whole-file I/O is different
+// — `read_file`/`write_file` are compiler builtins rather than manifest-bound
+// provider calls, and they run under the interpreter but are not yet supported
+// by the native backend. That half of the story is `file-io.stark` in this
+// directory, run with:
+//
+//     starkc run file-io.stark
+
+fn main() {
+    println("-- clock: a monotonic reading, and wall-clock time --");
+    let mut first = 0u64;
+    match monotonic_now_ns() {
+        Ok(ns) => {
+            first = ns;
+        }
+        Err(_e) => {
+            println("monotonic clock unavailable");
+        }
+    }
+
+    // Real work between the two readings, so the difference is meaningful.
+    let mut spin = 0u64;
+    let mut checksum = 0u64;
+    while spin < 200000u64 {
+        checksum = checksum + spin;
+        spin = spin + 1u64;
+    }
+
+    let mut second = 0u64;
+    match monotonic_now_ns() {
+        Ok(ns) => {
+            second = ns;
+        }
+        Err(_e) => {
+            println("monotonic clock unavailable");
+        }
+    }
+    println(checksum);
+    println(second >= first);
+    println("elapsed nanoseconds are nonzero:");
+    println(second - first > 0u64);
+
+    match unix_now() {
+        Ok(now) => {
+            // Two out-slots come back as a tuple: seconds, then nanoseconds.
+            println(now.0 > 1700000000i64);
+            println(now.1 < 1000000000u32);
+        }
+        Err(_e) => {
+            println("wall clock unavailable");
+        }
+    }
+
+    println("-- process.env: reading one variable, safely --");
+    // The two-call shape is what a borrowed-buffer ABI requires: ask for the
+    // length, allocate, then ask the provider to fill your buffer. A provider
+    // cannot allocate on the program's behalf.
+    match read_env("STARK_SAMPLE_NAME") {
+        Some(value) => {
+            print("STARK_SAMPLE_NAME=");
+            println(value.as_str());
+        }
+        None => {
+            println("STARK_SAMPLE_NAME is not set");
+        }
+    }
+    match read_env("PATH") {
+        Some(value) => {
+            print("PATH is set, byte length ");
+            println(value.len());
+        }
+        None => {
+            println("PATH is not set");
+        }
+    }
+
+    println("-- process.args: the raw argument block --");
+    // `args_fill` writes every argument into one buffer, NUL-separated.
+    match argument_count() {
+        Some(count) => {
+            print("argument count: ");
+            println(count);
+        }
+        None => {
+            println("arguments unavailable");
+        }
+    }
+
+    println("-- random: cryptographically secure bytes --");
+    let mut bytes: [UInt8; 16] = [0u8; 16];
+    let mut filled = false;
+    {
+        let buffer = &mut bytes[0u64..16u64];
+        match secure_fill(buffer) {
+            Ok(_unit) => {
+                filled = true;
+            }
+            Err(_e) => {}
+        }
+    }
+    if filled {
+        // Printing the bytes would make the output non-reproducible, so this
+        // reports properties instead.
+        let mut nonzero = false;
+        let mut i = 0u64;
+        while i < 16u64 {
+            if bytes[i] != 0u8 {
+                nonzero = true;
+            }
+            i = i + 1u64;
+        }
+        println("secure_fill succeeded, and the bytes are not all zero:");
+        println(nonzero);
+
+        // A die roll built from one random byte, rejecting the values that
+        // would bias the result.
+        println("a die roll in 1..=6 is in range:");
+        let roll = die_roll(&bytes[0u64..16u64]);
+        println(roll >= 1u8 && roll <= 6u8);
+    } else {
+        println("random device unavailable");
+    }
+
+    println("done");
+}
+
+// -- helpers over the raw bound functions ------------------------------------
+
+// The env lookup, wrapped so the two-call protocol appears exactly once.
+fn read_env(name: &str) -> Option<String> {
+    let key = name.bytes();
+    let mut present = false;
+    let mut length = 0u64;
+    match var_len(key) {
+        Ok(result) => {
+            present = result.0;
+            length = result.1;
+        }
+        Err(_e) => {
+            return None;
+        }
+    }
+    if !present {
+        return None;
+    }
+    if length == 0u64 {
+        return Some(String::new());
+    }
+    if length > 4096u64 {
+        return None;
+    }
+
+    let mut storage: [UInt8; 4096] = [0u8; 4096];
+    let mut written = 0u64;
+    {
+        let buffer = &mut storage[0u64..length];
+        match var_fill(key, buffer) {
+            Ok(count) => {
+                written = count;
+            }
+            Err(_e) => {
+                return None;
+            }
+        }
+    }
+    if written != length {
+        return None;
+    }
+
+    let mut out = String::new();
+    let mut i = 0u64;
+    while i < written {
+        match Char::from_u32(storage[i] as UInt32) {
+            Some(ch) => {
+                out.push(ch);
+            }
+            None => {}
+        }
+        i = i + 1u64;
+    }
+    Some(out)
+}
+
+// The argument block is NUL-separated, so counting separators counts arguments.
+fn argument_count() -> Option<UInt64> {
+    let mut length = 0u64;
+    match args_len() {
+        Ok(value) => {
+            length = value;
+        }
+        Err(_e) => {
+            return None;
+        }
+    }
+    if length == 0u64 {
+        return Some(0u64);
+    }
+    if length > 8192u64 {
+        return None;
+    }
+
+    let mut storage: [UInt8; 8192] = [0u8; 8192];
+    let mut written = 0u64;
+    {
+        let buffer = &mut storage[0u64..length];
+        match args_fill(buffer) {
+            Ok(count) => {
+                written = count;
+            }
+            Err(_e) => {
+                return None;
+            }
+        }
+    }
+
+    let mut count = 0u64;
+    let mut i = 0u64;
+    while i < written {
+        if storage[i] == 0u8 {
+            count = count + 1u64;
+        }
+        i = i + 1u64;
+    }
+    Some(count)
+}
+
+// Rejection sampling: 252 is the largest multiple of 6 below 256, so bytes at
+// or above it are discarded rather than folded in and biasing the low faces.
+fn die_roll(bytes: &[UInt8]) -> UInt8 {
+    let n = bytes.len();
+    let mut i = 0u64;
+    while i < n {
+        let byte = bytes[i];
+        if byte < 252u8 {
+            return byte % 6u8 + 1u8;
+        }
+        i = i + 1u64;
+    }
+    1u8
+}

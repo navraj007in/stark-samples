@@ -1,0 +1,278 @@
+// The evaluator.
+//
+// Every arithmetic operation is guarded BEFORE it runs, because STARK traps on
+// overflow and division by zero rather than wrapping or producing a NaN. That
+// makes the difference between an interpreter that reports "integer overflow"
+// as a value and one that aborts the whole process.
+
+use super::ast::Arena;
+use super::ast::Node;
+use super::ast::Op;
+
+pub enum EvalError {
+    UnknownVariable(String),
+    UnknownFunction(String),
+    DivisionByZero,
+    Overflow(String),
+    NegativeExponent,
+    WrongArity(String),
+}
+
+pub fn describe(error: &EvalError) -> String {
+    match *error {
+        EvalError::UnknownVariable(name) => {
+            let mut out = String::from("unknown variable '");
+            out.push_str(name.as_str());
+            out.push('\'');
+            out
+        }
+        EvalError::UnknownFunction(name) => {
+            let mut out = String::from("unknown function '");
+            out.push_str(name.as_str());
+            out.push('\'');
+            out
+        }
+        EvalError::DivisionByZero => String::from("division by zero"),
+        EvalError::Overflow(operation) => {
+            let mut out = String::from("overflow in ");
+            out.push_str(operation.as_str());
+            out
+        }
+        EvalError::NegativeExponent => String::from("negative exponent"),
+        EvalError::WrongArity(name) => {
+            let mut out = String::from("wrong number of arguments for '");
+            out.push_str(name.as_str());
+            out.push('\'');
+            out
+        }
+    }
+}
+
+pub fn eval(arena: &Arena, id: UInt64, env: &HashMap<String, Int64>) -> Result<Int64, EvalError> {
+    match *super::ast::node(arena, id) {
+        Node::Literal(value) => Ok(value),
+
+        Node::Variable(name) => match env.get(name) {
+            Some(value) => Ok(*value),
+            None => Err(EvalError::UnknownVariable(name.clone())),
+        }
+
+        Node::Negate(inner) => {
+            let value = eval(arena, inner, env)?;
+            if value == int64_min() {
+                return Err(EvalError::Overflow(String::from("negation")));
+            }
+            Ok(-value)
+        }
+
+        Node::Binary(op, left, right) => {
+            let a = eval(arena, left, env)?;
+            let b = eval(arena, right, env)?;
+            apply(&op, a, b)
+        }
+
+        Node::Call(name, argument) => {
+            let value = eval(arena, argument, env)?;
+            call_one(name, value)
+        }
+
+        Node::Call2(name, first, second) => {
+            let a = eval(arena, first, env)?;
+            let b = eval(arena, second, env)?;
+            call_two(name, a, b)
+        }
+    }
+}
+
+fn apply(op: &Op, a: Int64, b: Int64) -> Result<Int64, EvalError> {
+    match *op {
+        Op::Add => checked_add(a, b),
+        Op::Sub => checked_sub(a, b),
+        Op::Mul => checked_mul(a, b),
+        Op::Div => {
+            if b == 0i64 {
+                return Err(EvalError::DivisionByZero);
+            }
+            if b == -1i64 && a == int64_min() {
+                return Err(EvalError::Overflow(String::from("division")));
+            }
+            Ok(a / b)
+        }
+        Op::Rem => {
+            if b == 0i64 {
+                return Err(EvalError::DivisionByZero);
+            }
+            if b == -1i64 && a == int64_min() {
+                return Err(EvalError::Overflow(String::from("remainder")));
+            }
+            Ok(a % b)
+        }
+        Op::Pow => power(a, b),
+    }
+}
+
+fn call_one(name: &String, value: Int64) -> Result<Int64, EvalError> {
+    if name == &String::from("abs") {
+        if value == int64_min() {
+            return Err(EvalError::Overflow(String::from("abs")));
+        }
+        if value < 0i64 {
+            return Ok(-value);
+        }
+        return Ok(value);
+    }
+    if name == &String::from("sign") {
+        if value > 0i64 {
+            return Ok(1i64);
+        }
+        if value < 0i64 {
+            return Ok(-1i64);
+        }
+        return Ok(0i64);
+    }
+    if name == &String::from("sqrt") {
+        if value < 0i64 {
+            return Err(EvalError::Overflow(String::from("sqrt of a negative")));
+        }
+        return Ok(integer_sqrt(value));
+    }
+    if name == &String::from("min") {
+        return Err(EvalError::WrongArity(name.clone()));
+    }
+    if name == &String::from("max") {
+        return Err(EvalError::WrongArity(name.clone()));
+    }
+    Err(EvalError::UnknownFunction(name.clone()))
+}
+
+fn call_two(name: &String, a: Int64, b: Int64) -> Result<Int64, EvalError> {
+    if name == &String::from("min") {
+        if a <= b {
+            return Ok(a);
+        }
+        return Ok(b);
+    }
+    if name == &String::from("max") {
+        if a >= b {
+            return Ok(a);
+        }
+        return Ok(b);
+    }
+    if name == &String::from("gcd") {
+        return Ok(gcd(a, b));
+    }
+    if name == &String::from("abs") {
+        return Err(EvalError::WrongArity(name.clone()));
+    }
+    if name == &String::from("sign") {
+        return Err(EvalError::WrongArity(name.clone()));
+    }
+    if name == &String::from("sqrt") {
+        return Err(EvalError::WrongArity(name.clone()));
+    }
+    Err(EvalError::UnknownFunction(name.clone()))
+}
+
+// -- guarded arithmetic ------------------------------------------------------
+
+fn checked_add(a: Int64, b: Int64) -> Result<Int64, EvalError> {
+    if b > 0i64 && a > int64_max() - b {
+        return Err(EvalError::Overflow(String::from("addition")));
+    }
+    if b < 0i64 && a < int64_min() - b {
+        return Err(EvalError::Overflow(String::from("addition")));
+    }
+    Ok(a + b)
+}
+
+fn checked_sub(a: Int64, b: Int64) -> Result<Int64, EvalError> {
+    if b < 0i64 && a > int64_max() + b {
+        return Err(EvalError::Overflow(String::from("subtraction")));
+    }
+    if b > 0i64 && a < int64_min() + b {
+        return Err(EvalError::Overflow(String::from("subtraction")));
+    }
+    Ok(a - b)
+}
+
+fn checked_mul(a: Int64, b: Int64) -> Result<Int64, EvalError> {
+    if a == 0i64 {
+        return Ok(0i64);
+    }
+    if b == 0i64 {
+        return Ok(0i64);
+    }
+    if a == -1i64 && b == int64_min() {
+        return Err(EvalError::Overflow(String::from("multiplication")));
+    }
+    if b == -1i64 && a == int64_min() {
+        return Err(EvalError::Overflow(String::from("multiplication")));
+    }
+    let limit = int64_max() / abs64(b);
+    if abs64(a) > limit {
+        return Err(EvalError::Overflow(String::from("multiplication")));
+    }
+    Ok(a * b)
+}
+
+fn power(base: Int64, exponent: Int64) -> Result<Int64, EvalError> {
+    if exponent < 0i64 {
+        return Err(EvalError::NegativeExponent);
+    }
+    let mut result = 1i64;
+    let mut remaining = exponent;
+    while remaining > 0i64 {
+        result = checked_mul(result, base)?;
+        remaining = remaining - 1i64;
+    }
+    Ok(result)
+}
+
+fn integer_sqrt(value: Int64) -> Int64 {
+    if value < 2i64 {
+        return value;
+    }
+    let mut guess = value / 2i64;
+    let mut i = 0;
+    while i < 64 {
+        let next = (guess + value / guess) / 2i64;
+        if next >= guess {
+            break;
+        }
+        guess = next;
+        i = i + 1;
+    }
+    while guess * guess > value {
+        guess = guess - 1i64;
+    }
+    guess
+}
+
+fn gcd(a: Int64, b: Int64) -> Int64 {
+    let mut x = abs64(a);
+    let mut y = abs64(b);
+    while y != 0i64 {
+        let remainder = x % y;
+        x = y;
+        y = remainder;
+    }
+    x
+}
+
+fn abs64(value: Int64) -> Int64 {
+    if value < 0i64 {
+        return -value;
+    }
+    value
+}
+
+// The bounds, built rather than written: `-9223372036854775808` cannot be
+// spelled as a literal, because the lexer sees a unary minus applied to a
+// magnitude that is already out of range.
+fn int64_max() -> Int64 {
+    9223372036854775807i64
+}
+
+fn int64_min() -> Int64 {
+    -9223372036854775807i64 - 1i64
+}

@@ -1,0 +1,8 @@
+// Two tensors with DIFFERENT symbolic batch dimensions cannot be added: the
+// checker will not assume M equals N.
+fn combine<M: Dim, N: Dim>(
+    a: Tensor<Float32, [M, 1000]>,
+    b: Tensor<Float32, [N, 1000]>,
+) -> Tensor<Float32, [M, 1000]> {
+    a.add(&b)
+}

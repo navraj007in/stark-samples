@@ -1,0 +1,61 @@
+// 13 — Testing
+//
+// `stark test` runs three things in one pass:
+//
+//   1. every `fn test_*()` in the package's own sources,
+//   2. every program under `tests/*.stark`,
+//   3. every program under `examples/*.stark`.
+//
+// A test passes when it returns; it fails when it traps, panics, or fails an
+// `assert`. `fn test_ignored_*()` is skipped unless you pass `--ignored`.
+//
+//     stark test                  run everything
+//     stark test roman            run only tests whose name contains "roman"
+//     stark test --show-output    print captured stdout even for passing tests
+//     stark test --ignored        also run the `test_ignored_*` functions
+
+pub mod roman;
+pub mod stats;
+
+fn main() {
+    println(roman::to_roman(1994).as_str());
+    println(stats::mean(&sample()));
+    println(stats::median(&mut sample()));
+}
+
+fn sample() -> Vec<Int32> {
+    let mut values: Vec<Int32> = Vec::new();
+    values.push(7);
+    values.push(1);
+    values.push(5);
+    values.push(3);
+    values
+}
+
+// -- unit tests, colocated with the code they cover -------------------------
+
+fn test_main_entry_point_builds_a_sample() {
+    let values = sample();
+    assert_eq(values.len(), 4u64);
+    assert_eq(values[0], 7);
+}
+
+fn test_assertion_forms() {
+    // `assert` takes a Bool; `assert_eq`/`assert_ne` compare two values and
+    // report both sides when they disagree.
+    assert(1 + 1 == 2);
+    assert_eq(2 * 21, 42);
+    assert_ne(String::from("a"), String::from("b"));
+}
+
+// Skipped unless `stark test --ignored` is passed. Use this for a test that is
+// slow, or that documents a known-failing case you are not fixing yet.
+fn test_ignored_expensive_case() {
+    let mut total = 0u64;
+    let mut i = 0u64;
+    while i < 2000000u64 {
+        total = total + i;
+        i = i + 1u64;
+    }
+    assert(total > 0u64);
+}

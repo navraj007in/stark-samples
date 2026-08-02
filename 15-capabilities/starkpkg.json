@@ -1,0 +1,51 @@
+{
+  "name": "capabilities",
+  "version": "0.1.0",
+  "entry": "src/main.stark",
+  "capabilities": [
+    "clock",
+    "process.args",
+    "process.env",
+    "random",
+    "filesystem"
+  ],
+  "provider_api": {
+    "errors": {
+      "clock": "RawTimeError",
+      "process.args": "RawProcessError",
+      "process.env": "RawProcessError",
+      "random": "RawRandomError"
+    },
+    "resources": {},
+    "functions": {
+      "monotonic_now_ns": {
+        "capability": "clock",
+        "symbol": "stark_time_monotonic_now_ns"
+      },
+      "unix_now": {
+        "capability": "clock",
+        "symbol": "stark_time_unix_now"
+      },
+      "args_len": {
+        "capability": "process.args",
+        "symbol": "stark_env_args_len"
+      },
+      "args_fill": {
+        "capability": "process.args",
+        "symbol": "stark_env_args_fill"
+      },
+      "var_len": {
+        "capability": "process.env",
+        "symbol": "stark_env_var_len"
+      },
+      "var_fill": {
+        "capability": "process.env",
+        "symbol": "stark_env_var_fill"
+      },
+      "secure_fill": {
+        "capability": "random",
+        "symbol": "stark_random_secure_fill"
+      }
+    }
+  }
+}

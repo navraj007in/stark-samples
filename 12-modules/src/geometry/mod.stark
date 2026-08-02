@@ -1,0 +1,12 @@
+// A module that itself contains a module. Declaring `pub mod shapes;` here
+// makes `geometry::shapes` reachable from the crate root.
+
+pub mod shapes;
+
+use shapes::Rect;
+
+// Re-exporting behaviour through a wrapper is how a module presents a smaller
+// surface than its internals.
+pub fn describe(rect: &Rect) -> Int32 {
+    shapes::area(rect) + shapes::perimeter(rect)
+}

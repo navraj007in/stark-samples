@@ -1,0 +1,4 @@
+# Build output from `stark build` and `stark run`.
+target/
+# Verifier output; regenerated on every run and uploaded by CI as an artifact.
+results.json

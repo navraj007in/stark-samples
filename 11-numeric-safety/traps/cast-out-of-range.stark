@@ -1,0 +1,7 @@
+// A narrowing `as` cast whose value does not fit traps; it does not truncate.
+fn main() {
+    let value: Int32 = 300;
+    println("about to cast 300 to UInt8");
+    println(value as UInt8);
+    println("this line is never reached");
+}
