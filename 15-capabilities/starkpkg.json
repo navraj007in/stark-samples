@@ -4,17 +4,16 @@
   "entry": "src/main.stark",
   "capabilities": [
     "clock",
-    "process.args",
-    "process.env",
-    "random",
-    "filesystem"
+    "environment-read",
+    "randomness",
+    "filesystem-read",
+    "filesystem-write"
   ],
   "provider_api": {
     "errors": {
       "clock": "RawTimeError",
-      "process.args": "RawProcessError",
-      "process.env": "RawProcessError",
-      "random": "RawRandomError"
+      "environment-read": "RawProcessError",
+      "randomness": "RawRandomError"
     },
     "resources": {},
     "functions": {
@@ -27,23 +26,23 @@
         "symbol": "stark_time_unix_now"
       },
       "args_len": {
-        "capability": "process.args",
+        "capability": "environment-read",
         "symbol": "stark_env_args_len"
       },
       "args_fill": {
-        "capability": "process.args",
+        "capability": "environment-read",
         "symbol": "stark_env_args_fill"
       },
       "var_len": {
-        "capability": "process.env",
+        "capability": "environment-read",
         "symbol": "stark_env_var_len"
       },
       "var_fill": {
-        "capability": "process.env",
+        "capability": "environment-read",
         "symbol": "stark_env_var_fill"
       },
       "secure_fill": {
-        "capability": "random",
+        "capability": "randomness",
         "symbol": "stark_random_secure_fill"
       }
     }
